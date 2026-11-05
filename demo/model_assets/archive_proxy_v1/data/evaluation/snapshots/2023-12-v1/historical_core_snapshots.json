@@ -1,0 +1,116 @@
+{
+  "status": "historical_core_two_vintages",
+  "features": [
+    "population_density_per_sq_mile",
+    "median_household_income",
+    "job_density_per_sq_mile",
+    "national_walkability_index"
+  ],
+  "snapshots": [
+    {
+      "feature": "population_density_per_sq_mile",
+      "path": "evaluation/snapshots/2023-12-v1/tract_acs_2022.csv",
+      "column": "population_density_per_sq_mile",
+      "observed_through": "2022-12-31",
+      "available_on": "2023-12-07",
+      "sha256": "7920d5b3691003e919d1085f5506ec55fe1d63382775778710dc1b2d74a56fe3",
+      "source_url": "https://www2.census.gov/programs-surveys/acs/summary_file/2022/table-based-SF/data/5YRData/acsdt5y2022-b01003.dat",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "median_household_income",
+      "path": "evaluation/snapshots/2023-12-v1/tract_acs_2022.csv",
+      "column": "median_household_income",
+      "observed_through": "2022-12-31",
+      "available_on": "2023-12-07",
+      "sha256": "7920d5b3691003e919d1085f5506ec55fe1d63382775778710dc1b2d74a56fe3",
+      "source_url": "https://www2.census.gov/programs-surveys/acs/summary_file/2022/table-based-SF/data/5YRData/acsdt5y2022-b19013.dat",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "job_density_per_sq_mile",
+      "path": "evaluation/snapshots/2023-12-v1/tract_lodes_2021.csv",
+      "column": "job_density_per_sq_mile",
+      "observed_through": "2021-06-30",
+      "available_on": "2023-11-15",
+      "sha256": "90ced3cb27a7dafe32a2f08f5d60db1d41492582d3c4a699feaae5edaf609ca4",
+      "source_url": "https://lehd.ces.census.gov/data/lodes/LODES8/ny/wac/ny_wac_S000_JT00_2021.csv.gz",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "population_density_per_sq_mile",
+      "path": "evaluation/snapshots/2024-12-v2/tract_acs_2023.csv",
+      "column": "population_density_per_sq_mile",
+      "observed_through": "2023-12-31",
+      "available_on": "2024-12-12",
+      "sha256": "9b0e5fc8442fd004e38f96de76a818cbc2dc5b4696a272054b8293469bc15ea0",
+      "source_url": "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b01003.dat",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "median_household_income",
+      "path": "evaluation/snapshots/2024-12-v2/tract_acs_2023.csv",
+      "column": "median_household_income",
+      "observed_through": "2023-12-31",
+      "available_on": "2024-12-12",
+      "sha256": "9b0e5fc8442fd004e38f96de76a818cbc2dc5b4696a272054b8293469bc15ea0",
+      "source_url": "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b19013.dat",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "job_density_per_sq_mile",
+      "path": "evaluation/snapshots/2024-12-v2/tract_lodes_2022.csv",
+      "column": "job_density_per_sq_mile",
+      "observed_through": "2022-06-30",
+      "available_on": "2024-11-19",
+      "sha256": "8018090b9d289f6be5278498acac5e0fb73cb35017bde47d380387e0e568eb53",
+      "source_url": "https://lehd.ces.census.gov/data/lodes/LODES8/ny/wac/ny_wac_S000_JT00_2022.csv.gz",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "national_walkability_index",
+      "path": "evaluation/snapshots/2024-12-v2/tract_walkability_2021.csv",
+      "column": "national_walkability_index",
+      "observed_through": "2020-12-31",
+      "available_on": "2021-06-08",
+      "sha256": "759e4e71e6d59fad41041351b7d76870630af7310d7988e7ab69c2afacde29b7",
+      "source_url": "https://edg.epa.gov/data/public/OLEM/SLD/SmartLocationDatabaseV3.zip",
+      "historical_reconstruction_verified": true
+    }
+  ],
+  "release_dates": {
+    "acs_2022": "https://www.census.gov/programs-surveys/acs/news/data-releases/2022/release.html",
+    "lodes_2021": "https://lehd.ces.census.gov/announcements.html"
+  },
+  "publisher_file_last_modified": {
+    "acs_population_2022": "2023-10-30T16:34:11Z",
+    "acs_income_2022": "2023-10-30T16:36:01Z",
+    "lodes_jobs_2021": "2023-11-09T14:20:18Z"
+  },
+  "source_archives": {
+    "acs_population_2022": {
+      "path": "evaluation/source_archives/acs_population_2022/source.dat",
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2022/table-based-SF/data/5YRData/acsdt5y2022-b01003.dat",
+      "sha256": "45f7e8d4fd2e3752d5219924ef01e886bfe70bcbe38524cd81d38abc7d1fa392"
+    },
+    "acs_income_2022": {
+      "path": "evaluation/source_archives/acs_income_2022/source.dat",
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2022/table-based-SF/data/5YRData/acsdt5y2022-b19013.dat",
+      "sha256": "54dc9c5f15146d861080919372c1dde3f8b51c7bc3f8c175d97b60f2d1c6b85b"
+    },
+    "lodes_jobs_2021": {
+      "path": "evaluation/source_archives/lodes_jobs_2021/source.csv.gz",
+      "url": "https://lehd.ces.census.gov/data/lodes/LODES8/ny/wac/ny_wac_S000_JT00_2021.csv.gz",
+      "sha256": "c0c1ae60f7a3191619a9cfd9f107e77cd3e4daec9b8c1ca01467cd719d8f51f2"
+    }
+  },
+  "later_manifest_sha256": "36da779284bc6d40da91503a24c2a557ecc8ba93a1a40f664441baf8c1718e01",
+  "coverage": {
+    "tracts": 2327,
+    "acs_population_2022": 2327,
+    "acs_income_2022": 2201,
+    "lodes_blocks_2021": 24721,
+    "lodes_tracts_with_jobs_2021": 2306
+  },
+  "caution": "Official dated feature vintages; business outcomes still require independent verification."
+}

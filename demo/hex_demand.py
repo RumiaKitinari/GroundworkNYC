@@ -96,7 +96,18 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
             if score is None:
                 continue
         elif metric == "location_score":
-            score, coverage = result["opportunity"], result["confidence_score"]
+            if "model_location_scores" in package:
+                model_row = package["model_location_scores"].get(geoid)
+                if model_row is None:
+                    continue
+                score, coverage = model_row["opportunity"], 100 * model_row["survival"]["feature_coverage"]
+            else:
+                score, coverage = result["opportunity"], result["confidence_score"]
+        elif metric == "market_gap" and "model_location_scores" in package:
+            model_row = package["model_location_scores"].get(geoid)
+            if model_row is None:
+                continue
+            score, coverage = 100 * model_row["ranking_components"]["cuisine_gap"], 100
         elif metric == "walkability":
             score = result.get("walkability")
             if score is None:
@@ -129,7 +140,7 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
         properties = {"id": cell, "parent_id": parent, "level": "cell", "score": score,
                       "coverage": round(coverage), "tract_count": len(shares),
                       "metric": metric,
-                      "assessment_basis": "General Concept Screening; Not Verified Cuisine Demand",
+                      "assessment_basis": "Two-Stage Research Model Context" if "model_location_scores" in package else "General Concept Screening; Not Verified Cuisine Demand",
                       "recommendation_eligible": coverage >= THRESHOLDS["minimum_screening_coverage"]*100,
                       "land_share": round(land_fraction * 100),
                       "borough": rows[max(shares, key=lambda item: item[1])[0]]["borough"]}

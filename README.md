@@ -1,5 +1,15 @@
 # GroundworkNYC
 
+## November 5 Dashboard Model Connection
+
+The dashboard now has a portable, checked research model release: the existing
+four-predictor XGBoost archive-proxy artifact plus the original price-independent
+H3 cuisine-gap scores, ranked 60/40. Budget and property requirements remain
+separate filters. No frontend redesign or model accuracy improvement is claimed.
+Start with the [release and setup notes](demo/model_assets/archive_proxy_v1/README.md).
+The approximately 0.545 concordance still measures archive disappearance, not
+independently verified permanent restaurant closure.
+
 ## Otis's November 2 Model Results
 
 **Atharv: start with the [model update](MODEL_UPDATE_FOR_ATHARV_2026-11-02.md)
@@ -30,16 +40,17 @@ frontend, explorers and reliability fixes. Start with the verified
 [local setup and artifact requirements](demo/OTIS_LOCAL_SETUP.md).
 
 ```bash
-.venv/bin/python -m pip install -r demo/requirements.txt -r codes/requirements-access.txt
+.venv/bin/python -m pip install -r demo/requirements-research.txt
 .venv/bin/python -m flask --app demo/app.py run --host 127.0.0.1 --port 5001 --no-reload
 ```
 
-Python 3.11 is verified locally. Open http://localhost:5001. The active local
-results are concept screening and newly generated network customer-access
-indices over the installed tract release and synthetic property scenarios.
-**No validated Otis survival model is installed.** The older Atharv export is
-preserved but not selected by default. Missing predictions are never replaced
-with screening scores.
+Open http://localhost:5001. The installed tract release and synthetic property
+inventory are still required separately. With no private local model override,
+the dashboard selects the bundled two-stage research connection. Separate
+network customer-access indices remain contextual. No verified business-survival
+model is claimed; configured model failures do not silently become screening
+predictions. Existing local model configuration and environment overrides are
+preserved; see the release notes to select the bundled configuration explicitly.
 
 [Week 10 Changes](WEEK_10_README.md) and [Otis's integration notes](demo/MAIN_INTEGRATION_20261029.md)
 describe the upstream work. Their data counts and research results refer to
@@ -49,8 +60,9 @@ new access bundles, missing artifacts, and verification limitations here.
 The optional combined FastAPI/PostGIS/Redis runtime uses `run_local.py` after
 installing `backend/requirements-dashboard.txt`, configuring private database
 settings, and starting services. Run `run_local.py --check` first. See
-[backend setup](backend/README.md). Private data, model files, account databases,
-and generated route bundles remain outside Git.
+[backend setup](backend/README.md). Private data, account databases, business-level
+training rows and generated route bundles remain outside Git. Only the explicitly
+documented native research artifact and aggregate inference inputs are bundled.
 
 ## Frontend Lineage And Current Status
 

@@ -1,0 +1,83 @@
+{
+  "status": "partial_historical_feature_set",
+  "snapshots": [
+    {
+      "feature": "population_density_per_sq_mile",
+      "path": "evaluation/snapshots/2024-12-v2/tract_acs_2023.csv",
+      "column": "population_density_per_sq_mile",
+      "observed_through": "2023-12-31",
+      "available_on": "2024-12-12",
+      "sha256": "9b0e5fc8442fd004e38f96de76a818cbc2dc5b4696a272054b8293469bc15ea0",
+      "source_url": "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b01003.dat",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "median_household_income",
+      "path": "evaluation/snapshots/2024-12-v2/tract_acs_2023.csv",
+      "column": "median_household_income",
+      "observed_through": "2023-12-31",
+      "available_on": "2024-12-12",
+      "sha256": "9b0e5fc8442fd004e38f96de76a818cbc2dc5b4696a272054b8293469bc15ea0",
+      "source_url": "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b19013.dat",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "job_density_per_sq_mile",
+      "path": "evaluation/snapshots/2024-12-v2/tract_lodes_2022.csv",
+      "column": "job_density_per_sq_mile",
+      "observed_through": "2022-06-30",
+      "available_on": "2024-11-19",
+      "sha256": "8018090b9d289f6be5278498acac5e0fb73cb35017bde47d380387e0e568eb53",
+      "source_url": "https://lehd.ces.census.gov/data/lodes/LODES8/ny/wac/ny_wac_S000_JT00_2022.csv.gz",
+      "historical_reconstruction_verified": true
+    },
+    {
+      "feature": "national_walkability_index",
+      "path": "evaluation/snapshots/2024-12-v2/tract_walkability_2021.csv",
+      "column": "national_walkability_index",
+      "observed_through": "2020-12-31",
+      "available_on": "2021-06-08",
+      "sha256": "759e4e71e6d59fad41041351b7d76870630af7310d7988e7ab69c2afacde29b7",
+      "source_url": "https://edg.epa.gov/data/public/OLEM/SLD/SmartLocationDatabaseV3.zip",
+      "historical_reconstruction_verified": true
+    }
+  ],
+  "release_dates": {
+    "acs_2023": "https://www.census.gov/programs-surveys/acs/news/data-releases/2023/release-schedule.html",
+    "lodes_2022": "https://lehd.ces.census.gov/announcements.html",
+    "epa_v3": "https://edg.epa.gov/data/public/OLEM/SLD/"
+  },
+  "source_archives": {
+    "acs_population": {
+      "path": "evaluation/source_archives/acs_population_2023/source.dat",
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b01003.dat",
+      "sha256": "24ae3f523b4c54332ce0a71ba534569685a8a729056f975915d860d1eb943565"
+    },
+    "acs_income": {
+      "path": "evaluation/source_archives/acs_income_2023/source.dat",
+      "url": "https://www2.census.gov/programs-surveys/acs/summary_file/2023/table-based-SF/data/5YRData/acsdt5y2023-b19013.dat",
+      "sha256": "c9007017b7bb29ba758c77612ec9a4a0b897a4ed931d527754629866f580a110"
+    },
+    "lodes_jobs": {
+      "path": "evaluation/source_archives/lodes_jobs_2022/source.csv.gz",
+      "url": "https://lehd.ces.census.gov/data/lodes/LODES8/ny/wac/ny_wac_S000_JT00_2022.csv.gz",
+      "sha256": "b4f824362357316cecbd211d2ecc6210a500316085e9c40c38fac8f4812c55cc"
+    }
+  },
+  "coverage": {
+    "tracts": 2327,
+    "acs_population": 2327,
+    "acs_income": 2192,
+    "lodes_blocks": 25279,
+    "lodes_tracts_with_jobs": 2303,
+    "epa_walkability": 2322
+  },
+  "epa_source": {
+    "raw_path": "raw_sources/epa_walkability/20261006T152726Z_26f563dc/raw.zip",
+    "raw_sha256": "81cdb3f692e4c282273b0791e1d2d9c0082c6e3f722a714932a985a24eba4fa0",
+    "tract_crosswalk_path": "integrated/releases/20261012T150608Z_cf97787b/features/tract_walkability.csv",
+    "tract_crosswalk_sha256": "c8417eb9fae5b26b874259800d96763f258f15c716af4d9bc4badeaa1d75254b",
+    "observation_note": "2020-12-31 is a conservative upper bound for the source's older built-environment inputs."
+  },
+  "caution": "Only four of eight evaluation features are present; no training cohort can be built yet."
+}

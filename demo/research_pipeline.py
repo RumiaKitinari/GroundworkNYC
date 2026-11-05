@@ -1,0 +1,170 @@
+"""Explicit local-only connection of audited archive-proxy AFT and cuisine gaps.
+
+This adapter does not satisfy or bypass the verified-lifespan training contract.
+It exposes a separately labeled research endpoint using existing frozen artifacts.
+"""
+from datetime import date
+from functools import lru_cache
+import hashlib
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def resolve(path):
+    path = Path(path)
+    return path if path.is_absolute() else ROOT / path
+
+
+def requested(config):
+    try:
+        return bool(json.loads(Path(config).read_text()).get('research_bundle'))
+    except (OSError, ValueError):
+        return False
+
+
+class ResearchAFT:
+    def __init__(self, bundle_path, prediction_date):
+        import xgboost as xgb
+        from features import HISTORICAL_FEATURES, load_historical_snapshots
+        self.bundle = json.loads(Path(bundle_path).read_text())
+        b = self.bundle
+        if (b.get('schema') != 'local-archive-proxy-two-stage-v1'
+                or b.get('local_research_only') is not True
+                or b.get('verified_business_survival') is not False
+                or b.get('ranking_weights') != {'survival': .6, 'cuisine_gap': .4}):
+            raise ValueError('Expected explicit local research two-stage contract')
+        for name, item in b['sources'].items():
+            path = resolve(item['path'])
+            if digest(path) != item['sha256']:
+                raise ValueError(f'Research source checksum mismatch: {name}')
+        self.paths = {name: resolve(item['path']) for name, item in b['sources'].items()}
+        meta = json.loads(self.paths['model_metadata'].read_text())
+        audit = json.loads(self.paths['assessment_validation'].read_text())
+        lock = json.loads(self.paths['assessment_lock'].read_text())
+        native = self.paths['model']
+        if (audit.get('status') != 'passed' or audit.get('reserved_used_for_training') != 0
+                or audit.get('artifact_sha256', {}).get(native.name) != digest(native)
+                or audit['artifact_sha256'].get(self.paths['model_metadata'].name) != digest(self.paths['model_metadata'])
+                or meta.get('assessment_lock_sha256') != digest(self.paths['assessment_lock'])
+                or meta.get('training_role') != 'development_only'
+                or meta.get('production_allowed') is not False or lock.get('production_allowed') is not False):
+            raise ValueError('Research artifact does not match its frozen assessment audit')
+        expected = ['dated_' + name for name in HISTORICAL_FEATURES]
+        self.booster = xgb.Booster()
+        self.booster.load_model(native)
+        self.booster.set_param({'nthread': 1})
+        config = json.loads(self.booster.save_config())['learner']
+        distribution = config['objective'].get('aft_loss_param', {})
+        if (self.booster.feature_names != expected or meta['features'] != expected
+                or config['objective']['name'] != 'survival:aft'
+                or distribution.get('aft_loss_distribution') != 'normal'
+                or float(distribution.get('aft_loss_distribution_scale', 0)) != 1.):
+            raise ValueError('Expected the evaluated four-feature normal AFT model')
+        self.columns = expected
+        self.prediction_date = prediction_date
+        self.snapshots = load_historical_snapshots([resolve(p) for p in b['snapshots']],
+                                                  resolve(b.get('data_dir', 'data')), prediction_date)
+        self.model_id = 'archive-proxy-aft-' + digest(native)[:12]
+
+    def predict(self, rows):
+        import numpy as np
+        import pandas as pd
+        import xgboost as xgb
+        from features import HISTORICAL_FEATURES, build_historical_features
+        from train_survival import survival_prob
+        baselines = pd.DataFrame([{'geoid': str(row['geoid']), 'open_date': self.prediction_date} for row in rows])
+        if baselines.empty:
+            return {}
+        features, provenance = build_historical_features(baselines, self.snapshots)
+        usable = features.notna().mean(axis=1) >= .75
+        matrix = xgb.DMatrix(features.loc[usable].to_numpy(float), feature_names=self.columns)
+        values = survival_prob(self.booster.predict(matrix), 3., 1.) if usable.any() else []
+        output = {}
+        for index, value in zip(features.index[usable], values):
+            if not np.isfinite(value) or not 0 <= value <= 1:
+                raise ValueError('Invalid archive-proxy probability')
+            output[baselines.loc[index, 'geoid']] = {
+                'status': 'available', 'probability': float(value), 'horizon_years': 3,
+                'model_version': self.model_id, 'prediction_date': self.prediction_date,
+                'target': 'archive_persistence_proxy', 'verified_business_survival': False,
+                'assessment_type': 'Experimental archive-persistence estimate',
+                'feature_coverage': float(features.loc[index].notna().mean()),
+                'features': {name: float(features.loc[index, name]) if pd.notna(features.loc[index, name]) else None
+                             for name in HISTORICAL_FEATURES},
+                'feature_transform': 'log1p',
+                'provenance': provenance[index * len(HISTORICAL_FEATURES):(index + 1) * len(HISTORICAL_FEATURES)]}
+        return output
+
+
+@lru_cache(maxsize=2)
+def _load(bundle_path, prediction_date, signature):
+    return ResearchAFT(bundle_path, prediction_date)
+
+
+def state(bundle_path, prediction_date=None):
+    path = resolve(bundle_path)
+    prediction_date = prediction_date or date.today().isoformat()
+    bundle = json.loads(path.read_text())
+    paths = [path] + [resolve(item['path']) for item in bundle['sources'].values()]
+    paths += [resolve(p) for p in bundle['snapshots']]
+    signature = tuple((str(p.resolve()), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+    engine = _load(str(path.resolve()), prediction_date, signature)
+    return engine, {'status': 'available', 'source_type': 'audited_archive_proxy_aft',
+        'model_version': engine.model_id, 'label': 'Two-stage research pipeline connected',
+        'ranking_mode': 'survival_cuisine_gap', 'horizon_years': 3,
+        'assessment_type': 'Experimental archive-proxy / cuisine-gap ranking',
+        'local_research_only': True, 'verified_business_survival': False,
+        'price_affects_cuisine_gap': False,
+        'limitations': ['Archive disappearance is not independently verified permanent closure.',
+                       'Assessment geography was previously examined; reported concordance is unchanged.',
+                       'Properties inherit tract-level context, not verified storefront survival.']}
+
+
+def rank(locations, predictions, status, cuisine, gap_path, general_gap_path=None):
+    import h3
+    import pandas as pd
+    from survival_inference import CUISINE_LABELS, _gap_table
+    label = CUISINE_LABELS.get(cuisine, cuisine.replace('_', ' ').title())
+    path = Path(gap_path)
+    table = _gap_table(str(path.resolve()), (path.stat().st_mtime_ns, path.stat().st_size))
+    if not any(key[1] == label for key in table):
+        if general_gap_path is None:
+            status.update(ranking_mode='unavailable', ranking_message='No cuisine-gap surface for this category.')
+            return [], status
+        path = Path(general_gap_path)
+        table = _gap_table(str(path.resolve()), (path.stat().st_mtime_ns, path.stat().st_size))
+        label = 'All cuisines'
+        status.update(cuisine_scope='general_restaurant_density',
+                      cuisine_scope_reason='No selected cuisine or no dedicated supported surface; no cuisine was fabricated.')
+    else:
+        status['cuisine_scope'] = 'selected_cuisine_density'
+    eligible = [row for row in locations if str(row['geoid']) in predictions]
+    percentiles = pd.Series([predictions[str(row['geoid'])]['probability'] for row in eligible]).rank(pct=True)
+    for i, row in enumerate(eligible):
+        cell = h3.latlng_to_cell(float(row['latitude']), float(row['longitude']), 9)
+        gap = table.get((cell, label), 0.)
+        row['screening_opportunity'] = row['opportunity']
+        row['survival'] = predictions[str(row['geoid'])]
+        row['opportunity'] = round(100 * (.6 * float(percentiles.iloc[i]) + .4 * gap), 2)
+        row['model_version'] = status['model_version']
+        row['ranking_components'] = {'survival_percentile': float(percentiles.iloc[i]),
+            'cuisine_gap': gap, 'weights': {'survival': .6, 'cuisine_gap': .4},
+            'h3_resolution': 9, 'cuisine': label, 'target': 'archive_persistence_proxy',
+            'guest_price_used': False, 'requested_cuisine': cuisine,
+            'cuisine_scope': status['cuisine_scope']}
+        row['assessment_policy']['screening_recommendation_eligible'] = row['assessment_policy']['recommendation_eligible']
+        row['assessment_policy']['recommendation_eligible'] = True
+        row['assessment_policy']['ranking_basis'] = 'Audited archive proxy and original cuisine gap'
+        row['recommendation'] = 'Compare the archive-proxy percentile and cuisine gap; review property suitability.'
+    status.update(ranking_mode='survival_cuisine_gap', ranking_weights={'survival': .6, 'cuisine_gap': .4},
+        ranking_method='60% Archive-Proxy Percentile + 40% H3 Cuisine Gap',
+        ranking_scope='Eligible tract screening points in the selected geography; properties inherit tract scores',
+        eligible_tracts=len(eligible), excluded_tracts=len(locations) - len(eligible))
+    return sorted(eligible, key=lambda row: (-row['opportunity'], row['geoid'])), status

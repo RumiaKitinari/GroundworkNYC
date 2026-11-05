@@ -1,0 +1,13 @@
+{
+  "features": [
+    "dated_population_density_per_sq_mile",
+    "dated_median_household_income",
+    "dated_job_density_per_sq_mile",
+    "dated_national_walkability_index"
+  ],
+  "training_rows": 10743,
+  "training_role": "development_only",
+  "target": "Frozen archive-disappearance intervals, not independently verified restaurant closures",
+  "production_allowed": false,
+  "assessment_lock_sha256": "793a8d2f0bb030568a20dd514793e1ac500a736969ef38e1ba16b9b3e112819b"
+}

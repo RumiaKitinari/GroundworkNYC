@@ -916,7 +916,7 @@ function overviewRecommendations(kind = mapInventory) {
 function renderMetrics() {
   const best = dashboard.locations[0];
   const metrics = [
-    ["Leading Location", best.name, dashboard.meta.sort_by === "inverse_walkability" ? `${best.inverse_walkability ?? "--"}/100 Customer Access` : `${best.opportunity}/100 Location Score`],
+    ["Leading Location", best.name, dashboard.meta.sort_by === "inverse_walkability" ? `${best.inverse_walkability ?? "--"}/100 Customer Access` : `${displayNumber(best.opportunity)}/100 Location Score`],
     [mapInventory === "properties" ? "Matching Properties" : "Areas Shortlisted", mapInventory === "properties" ? (dashboard.properties || []).filter(row => row.lead_type !== "registry_record").length : dashboard.locations.length, mapInventory === "properties" ? `${dashboard.property_search?.synthetic_matches ?? 0} Synthetic Scenarios` : state.preferredArea || "New York City"],
     [state.dealType === "purchase" ? "Purchase Budget" : "Monthly Budget", state.dealType === "purchase" ? fmtPrice(state.purchaseBudget) : fmtMoney(state.rentCap), "Planning Assumption"],
   ];
@@ -1593,7 +1593,7 @@ function renderIntel() {
   document.querySelector("#inspectSelectedProperty")?.addEventListener("click", () => { propertyView = property.lead_type; propertyVisible = Math.max(12, (dashboard.properties || []).filter(row => row.lead_type === propertyView).findIndex(row => row.id === property.id) + 1); renderLease(); selectView("lease"); document.querySelector(`[data-property-card="${CSS.escape(property.id)}"]`)?.scrollIntoView({block:"center"}); });
   document.querySelector("#selectedName").textContent = location.name;
   document.querySelector("#selectedMeta").textContent = `${location.borough} · ${titleCase(location.archetype)}`;
-  document.querySelector("#selectedScore").textContent = location.opportunity;
+  document.querySelector("#selectedScore").textContent = displayNumber(location.opportunity);
   document.querySelector("#scoreOrb").style.background = `conic-gradient(${colorFor(location.opportunity, "opportunity")} 0 ${location.opportunity}%, rgba(33,54,77,.95) ${location.opportunity}% 100%)`;
   document.querySelector("#confidencePill").textContent = location.ranking_components ? "Experimental Model Ranking" : "Screening Estimate";
   document.querySelector("#confidencePill").textContent += ` · ${assessmentBasis(location)}`;
@@ -1606,7 +1606,7 @@ function renderIntel() {
 
   const ranking = location.ranking_components;
   const scoreSignals = ranking ? [
-    {label: "Survival Percentile", score: Math.round(100 * ranking.survival_percentile)},
+    {label: ranking.target === "archive_persistence_proxy" ? "Archive-Proxy Percentile" : "Survival Percentile", score: Math.round(100 * ranking.survival_percentile)},
     ranking.general_fit_index != null
       ? {label: "General Location Fit", score: ranking.general_fit_index}
       : {label: "H3 Cuisine Supply", score: Math.round(100 * ranking.cuisine_gap)},
@@ -1640,7 +1640,7 @@ function renderRanking() {
   if (mapInventory === "properties" && !isHexLayer()) {
     const properties = overviewRecommendations("properties");
     const shown = properties;
-    table.innerHTML = `<div class="table-row header"><span>#</span><span>Property / Scenario</span><span>Area Score</span><span>Customer Access</span><span>Transaction</span><span>Price</span><span>Floor Area</span><span>Details</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic Scenario" : "Source-Reported Lead"}</small></button><span>${row.location_score}</span><span>${row.customer_access?.index ?? "Unavailable"}</span><span>${row.transaction === "purchase" ? "Purchase" : "Lease"}</span><span>${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} Sq Ft</span><button type="button" class="quiet-action">Select</button></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
+    table.innerHTML = `<div class="table-row header"><span>#</span><span>Property / Scenario</span><span>Area Score</span><span>Customer Access</span><span>Transaction</span><span>Price</span><span>Floor Area</span><span>Details</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic Scenario" : "Source-Reported Lead"}</small></button><span>${displayNumber(row.location_score)}</span><span>${row.customer_access?.index ?? "Unavailable"}</span><span>${row.transaction === "purchase" ? "Purchase" : "Lease"}</span><span>${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} Sq Ft</span><button type="button" class="quiet-action">Select</button></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
     document.querySelector("#editOpportunityBrief")?.addEventListener("click", () => openBrief());
     document.querySelectorAll("[data-opportunity-property]").forEach(row => {
       const choose = () => {
@@ -1713,7 +1713,7 @@ function renderMarketProfile() {
   document.querySelector("#scorecardBoard").innerHTML = `
     <div class="view-heading"><div><span class="eyebrow">${escapeHtml(location.borough)} / ${escapeHtml(profile.neighborhood || "NYC")}</span><h3>${escapeHtml(location.name)}</h3></div><button class="quiet-action" type="button" id="marketCompetition">View Competition</button></div>
     <div class="market-group"><h3>Location Outlook</h3><div class="market-measures">
-      ${measure("Estimated Three-Year Survival", location.survival?.status === "available" ? `${(100 * location.survival.probability).toFixed(1)}%` : "Unavailable", location.survival?.status === "available" ? `Experimental estimate · ${Math.round(100 * location.survival.feature_coverage)}% feature coverage` : "Not available for this assessment")}
+      ${measure(location.survival?.target === "archive_persistence_proxy" ? "Three-Year Archive-Persistence Proxy" : "Estimated Three-Year Survival", location.survival?.status === "available" ? `${(100 * location.survival.probability).toFixed(1)}%` : "Unavailable", location.survival?.status === "available" ? `Experimental estimate · ${Math.round(100 * location.survival.feature_coverage)}% feature coverage` : "Not available for this assessment")}
       ${location.ranking_components ? measure("Ranking", "60% / 40%", location.ranking_components.general_fit_index != null ? "Survival percentile / general location fit; not a survival probability" : "Survival percentile / H3 cuisine supply; not a survival probability") : ""}
     </div></div>
     <div class="market-group"><h3>Local Customer Base</h3><div class="market-measures">
@@ -2084,7 +2084,7 @@ function renderReports() {
 function renderDataLayers() {
   document.querySelector("#layerBoard").innerHTML = `
     <div class="view-heading"><div><span class="eyebrow">Data Register</span><h3>Sources & Coverage</h3></div></div>
-    <div class="assessment-status-strip"><div><span>Location Ranking</span><strong>${dashboard.survival_model?.ranking_mode?.startsWith("survival_") ? "Experimental Survival Ranking" : "Location-Fit Screening"}</strong></div><div><span>Survival Inference</span><strong>${dashboard.survival_model?.status === "available" ? "Experimental Artifact Connected" : "Not Deployed"}</strong></div><div><span>Customer Access</span><strong>${dashboard.customer_access_model?.status === "available" ? "Network-Based Scenario" : "Unavailable"}</strong></div><div><span>Property Inventory</span><strong>${dashboard.property_search?.synthetic_inventory_total ?? "--"} Synthetic Scenarios</strong></div></div>
+    <div class="assessment-status-strip"><div><span>Location Ranking</span><strong>${dashboard.survival_model?.ranking_mode?.startsWith("survival_") ? "Experimental Two-Stage Ranking" : "Location-Fit Screening"}</strong></div><div><span>Model Inference</span><strong>${dashboard.survival_model?.status === "available" ? "Experimental Artifact Connected" : "Not Deployed"}</strong></div><div><span>Customer Access</span><strong>${dashboard.customer_access_model?.status === "available" ? "Network-Based Scenario" : "Unavailable"}</strong></div><div><span>Property Inventory</span><strong>${dashboard.property_search?.synthetic_inventory_total ?? "--"} Synthetic Scenarios</strong></div></div>
     <div class="source-table"><div class="source-row source-row--head"><span>Source</span><span>Vintage / Geography</span><span>Coverage</span></div>
     ${dashboard.feeds.map(row => `<div class="source-row"><strong>${row.url ? `<a href="${escapeHtml(row.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(row.name)}</a>` : escapeHtml(row.name)}</strong><span>${escapeHtml(row.vintage)}<small>${escapeHtml(row.grain)}</small></span><span>${escapeHtml(row.coverage)}<small>${escapeHtml(row.purpose)}</small></span></div>`).join("")}</div>
     <div class="source-limitations"><h3>Not Available In This Search</h3><div>${dashboard.meta.unsupported_values.map(value => `<span>${escapeHtml(value)}</span>`).join("")}</div></div>`;
@@ -2324,7 +2324,7 @@ function renderAll() {
   if (modelStatus) {
     const model = dashboard.survival_model;
     modelStatus.hidden = !model || !model.ranking_mode.startsWith("survival_");
-    modelStatus.textContent = model ? (model.ranking_mode === "survival_general_fit" ? "Experimental Survival And General Location Fit" : "Experimental Survival And Cuisine Supply") : "";
+    modelStatus.textContent = model ? (model.source_type === "audited_archive_proxy_aft" ? "Experimental Archive Proxy And Cuisine Gap" : model.ranking_mode === "survival_general_fit" ? "Experimental Survival And General Location Fit" : "Experimental Survival And Cuisine Supply") : "";
   }
   renderConceptChrome();
   renderLocationSelect();

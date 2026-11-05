@@ -1,0 +1,27 @@
+{
+  "checked_on": "2026-11-05",
+  "base_main_commit": "7890cbb79c025a93228b75f10a736dd0d64143e7",
+  "status": "passed",
+  "full_unittest_count": 258,
+  "full_unittest_failures": 0,
+  "full_unittest_errors": 0,
+  "clean_staged_export_portable_test_count": 3,
+  "clean_export_default_model_available": true,
+  "packaged_and_original_dashboard_scores_match": true,
+  "guest_price_invariance_checks_passed": true,
+  "javascript_syntax_check": "passed",
+  "staged_diff_check": "passed",
+  "templates_changed": false,
+  "css_changed": false,
+  "map_styles_changed": false,
+  "javascript_scope": "Model labels and score formatting only",
+  "model_retrained": false,
+  "verified_business_survival": false,
+  "public_application_deployment_performed": false,
+  "commands": [
+    "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=demo:codes .venv/bin/python -m unittest discover -s demo -p 'test_*.py' -q",
+    "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=demo:codes python -m unittest demo/test_packaged_research_pipeline.py -v",
+    "node --check demo/static/js/dashboard.js",
+    "git diff --cached --check"
+  ]
+}

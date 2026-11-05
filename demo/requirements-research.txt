@@ -1,0 +1,4 @@
+-r requirements.txt
+-r ../codes/requirements-access.txt
+# Native JSON artifact validated with this XGBoost version; no pickle loading.
+xgboost==3.4.1

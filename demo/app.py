@@ -865,13 +865,14 @@ REPORTS = [
 ]
 
 
-def tuned_locations(profile: str, rent_cap: int, borough: str = "", concept: Concept | None = None, limit: int | None = 24) -> list[dict]:
+def tuned_locations(profile: str, rent_cap: int, borough: str = "", concept: Concept | None = None, limit: int | None = 24, model_candidates: bool = False) -> list[dict]:
     package = integrated_package()
     rows = package["tracts"]
     if borough:
         rows = [row for row in rows if row.get("borough") == borough]
     locations = [real_location_from_tract(row, profile, rent_cap, package, concept or Concept()) for row in rows]
-    locations = [row for row in locations if row["assessment_policy"]["recommendation_eligible"]]
+    if not model_candidates:
+        locations = [row for row in locations if row["assessment_policy"]["recommendation_eligible"]]
     ranked = sorted(locations, key=lambda row: row["opportunity"], reverse=True)
     return ranked[:limit] if limit is not None else ranked
 
@@ -975,7 +976,7 @@ def matching_properties(locations: list[dict], deal_type: str, rent_cap: int, pu
             "broker_contact": None, "source_url": None, "checked_at": None,
         })
     if deal_type == "purchase":
-        return add_site_evidence(select_property_candidates(properties), package, concept)
+        return add_site_evidence(select_property_candidates(inherit_model_scores(properties, location_lookup)), package, concept)
     seen_bbls = set()
     storefronts = sorted(
         package["storefronts"],
@@ -1032,16 +1033,29 @@ def matching_properties(locations: list[dict], deal_type: str, rent_cap: int, pu
                 "zip_code": listing.get("zip_code") or listing.get("postcode"),
             }
         )
-    return add_site_evidence(select_property_candidates(properties), package, concept)
+    return add_site_evidence(select_property_candidates(inherit_model_scores(properties, location_lookup)), package, concept)
+
+
+def inherit_model_scores(properties: list[dict], locations: dict) -> list[dict]:
+    for row in properties:
+        location = locations[row["geoid"]]
+        if location.get("ranking_components", {}).get("target") == "archive_persistence_proxy":
+            row.update(ranking_components=location["ranking_components"], survival=location["survival"],
+                       model_version=location["model_version"], ranking_mode="survival_cuisine_gap",
+                       ranking_basis="60% Archive-Proxy Percentile + 40% Cuisine Gap (Tract Context)")
+    return properties
 
 
 def select_property_candidates(properties: list[dict]) -> list[dict]:
     selected = []
     caps = {"listing": 8, "registry_record": 8}
     counts = defaultdict(int)
-    for row in sorted(properties, key=lambda item: (
+    ordered = sorted(properties, key=lambda item: (
             item.get("property_match_score", item["fit_score"]),
-            {"listing": 3, "synthetic": 2, "registry_record": 1}.get(item["lead_type"], 0)), reverse=True):
+            {"listing": 3, "synthetic": 2, "registry_record": 1}.get(item["lead_type"], 0)), reverse=True)
+    if any(item.get("ranking_mode") == "survival_cuisine_gap" for item in properties):
+        ordered = sorted(properties, key=lambda item: (-item["fit_score"], str(item["id"])))
+    for row in ordered:
         kind = row["lead_type"]
         if kind in caps and counts[kind] >= caps[kind]:
             continue
@@ -1674,7 +1688,9 @@ def dashboard():
     borough = request.args.get("borough", "")
     if borough not in {"", "Brooklyn", "Queens", "Manhattan", "Bronx", "Staten Island"}:
         borough = ""
-    ranked_locations = tuned_locations(profile, rent_cap, borough, concept, limit=None)
+    from research_pipeline import requested
+    research_mode = requested(app.config["SURVIVAL_CONFIG"])
+    ranked_locations = tuned_locations(profile, rent_cap, borough, concept, limit=None, model_candidates=research_mode)
     if not ranked_locations:
         return jsonify({"locations": [], "properties": [], "error": "No locations have sufficient evidence within the selected area.",
                         "decision_status": "insufficient_location_evidence", "constraints_relaxed": False,
@@ -1683,6 +1699,10 @@ def dashboard():
         ranked_locations, [row for row in integrated_package()["tracts"]
                            if not borough or row.get("borough") == borough],
         concept.cuisine, app.config["SURVIVAL_CONFIG"])
+    if not ranked_locations or (research_mode and survival_status.get("ranking_mode") != "survival_cuisine_gap"):
+        return jsonify({"locations": [], "properties": [], "survival_model": survival_status,
+                        "decision_status": "two_stage_unavailable", "constraints_relaxed": False,
+                        "error": "The requested two-stage model is unavailable for this assessment."}), 503
     access_status = attach_access(ranked_locations, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
     for row in ranked_locations:
         attach_runtime_policy(row)
@@ -1740,13 +1760,13 @@ def dashboard():
                                 "constraints_relaxed": False, "synthetic_matches": sum(item.get("lead_type")=="synthetic" for item in properties),
                                 "synthetic_inventory_total": len(load_published_inventory(SYNTHETIC_PROPERTIES_PATH)),
                                 "synthetic_results_truncated": False,
-                                "sort_basis": "property_customer_access" if sort_by == "inverse_walkability" else "area_space_and_budget_fit",
+                                "sort_basis": "property_customer_access" if sort_by == "inverse_walkability" else "two_stage_tract_score" if research_mode else "area_space_and_budget_fit",
                                 "verified_live_listing_count": 0},
             "data_layers": DATA_LAYERS,
             "reports": REPORTS,
             "scoring": {
                 "evidence_policy": evidence_catalog(),
-                "weights": PROFILE_WEIGHTS.get(profile, PROFILE_WEIGHTS["restaurant"]),
+                "weights": survival_status.get("ranking_weights") or PROFILE_WEIGHTS.get(profile, PROFILE_WEIGHTS["restaurant"]),
                 "signals": {component["key"]: {"label": component["label"], "coverage": component["coverage"], "description": component["description"]} for component in best["score_components"]},
                 "avg_confidence": avg_confidence,
                 "method": survival_status.get("ranking_method") or ("60% Survival Percentile + 40% H3 Cuisine Gap" if survival_status["ranking_mode"] == "survival_cuisine_gap" else "Weighted Location-Fit Score Across Demand, Customer Fit, Access, Market Gap, Competition Balance, And Commercial Suitability"),
@@ -1816,12 +1836,16 @@ def customer_access_details():
 
 
 @lru_cache(maxsize=16)
-def cached_hex_surface(directory: Path, concept: Concept, profile: str, borough: str, cell_resolution: int, metric: str = "concept_demand"):
+def cached_hex_surface(directory: Path, concept: Concept, profile: str, borough: str, cell_resolution: int, metric: str = "concept_demand", model_signature=None):
     package = _load_integrated_package(directory)
     if metric == "inverse_walkability":
         access_rows = [{"geoid": row["geoid"]} for row in package["tracts"]]
         attach_access(access_rows, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
         package = {**package, "customer_access_scores": {row["geoid"]: row.get("customer_access", {}) for row in access_rows}}
+    if model_signature and metric in {"location_score", "market_gap"}:
+        rows = tuned_locations(profile, 18000, borough, concept, limit=None, model_candidates=True)
+        rows, status = attach_model(rows, package["tracts"], concept.cuisine, app.config["SURVIVAL_CONFIG"])
+        package = {**package, "model_location_scores": {row["geoid"]: row for row in rows}}
     return concept_surface(package, directory, concept, profile,
                            PROFILE_WEIGHTS.get(profile, PROFILE_WEIGHTS["restaurant"]), borough,
                            cell_resolution=cell_resolution, metric=metric)
@@ -1847,13 +1871,22 @@ def hex_demand():
     package = integrated_package()
     directory = integrated_directory()
     cell_resolution = 9 if level == "fine" else 8
-    surface = cached_hex_surface(directory, concept, resolution["profile"], borough, cell_resolution, metric)
+    from research_pipeline import requested
+    model_signature = None
+    if requested(app.config["SURVIVAL_CONFIG"]) and metric in {"location_score", "market_gap"}:
+        _, model_status = model_state(app.config["SURVIVAL_CONFIG"])
+        if model_status["status"] != "available":
+            return jsonify({"error": "Two-stage model surface unavailable.", "status": "unavailable"}), 503
+        config = Path(app.config["SURVIVAL_CONFIG"])
+        model_signature = (str(config.resolve()), config.stat().st_mtime_ns, model_status["model_version"])
+    surface = cached_hex_surface(directory, concept, resolution["profile"], borough, cell_resolution, metric, model_signature)
     return jsonify({"type": "FeatureCollection", "features": surface["sector" if level == "sector" else "cell"], "meta": {
         "level": level, "resolution": 7 if level == "sector" else cell_resolution,
         "metric": metric,
         "status": "available" if surface["sector" if level == "sector" else "cell"] else "no_feature_coverage",
         "data_release": package["data_release"], "concept": resolution["concept"],
-        "assessment_type": "Area-Level EPA Walkability Index" if metric == "walkability" else "Uncalibrated Customer-Access Scenario" if metric == "inverse_walkability" else "Feature screening index, not measured visits or a revenue forecast",
+        "assessment_type": "Experimental two-stage model context" if model_signature else "Area-Level EPA Walkability Index" if metric == "walkability" else "Uncalibrated Customer-Access Scenario" if metric == "inverse_walkability" else "Feature screening index, not measured visits or a revenue forecast",
+        "ranking_mode": "survival_cuisine_gap" if model_signature else "context_only",
         "basis": "Area-weighted feature screening; not a storefront measurement or demand forecast" if metric != "concept_demand" else "Concept-specific demand, customer fit, access, market opportunity and competition balance; format-specific weights and cell-center transit access",
         "signal_weights": {metric: 1.} if metric != "concept_demand" else surface_weights(PROFILE_WEIGHTS.get(resolution["profile"], PROFILE_WEIGHTS["restaurant"])),
         "field_sources": resolution["field_sources"],

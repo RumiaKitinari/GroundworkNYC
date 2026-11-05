@@ -17,7 +17,9 @@ CODES = str(ROOT / "codes")
 if CODES not in sys.path:
     sys.path.append(CODES)
 
-DEFAULT_CONFIG = ROOT / "data/output/otis_model/dashboard_model.json"
+LOCAL_CONFIG = ROOT / "data/output/otis_model/dashboard_model.json"
+PACKAGED_CONFIG = ROOT / "demo/model_assets/archive_proxy_v1/dashboard_model.json"
+DEFAULT_CONFIG = LOCAL_CONFIG if LOCAL_CONFIG.is_file() else PACKAGED_CONFIG
 DEFAULT_MODEL = ROOT / "data/output/atharv_model/model"
 DEFAULT_MANIFESTS = [ROOT / "data/evaluation/snapshots" / p for p in (
     "2023-04-v0/historical_core_snapshots.json",
@@ -118,6 +120,14 @@ def _load(model_dir, manifests, data_dir, prediction_date, signature):
 def model_state(config_path=DEFAULT_CONFIG, prediction_date=None):
     prediction_date = prediction_date or date.today().isoformat()
     try:
+        path = Path(config_path)
+        payload = json.loads(path.read_text()) if path.exists() else {}
+        if payload.get("research_bundle"):
+            from research_pipeline import state
+            engine, status = state(payload["research_bundle"], prediction_date)
+            if options(config_path)["cuisine_scores"].resolve() != engine.paths["cuisine_scores"].resolve():
+                raise ValueError("Cuisine surface does not match the checked research bundle")
+            return engine, status
         config = options(config_path)
         if config["tract_scores"] is not None:
             from atharv_export import export_state
@@ -193,6 +203,10 @@ def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG):
         return locations, status
     try:
         predictions = engine.predict(tracts)
+        if status.get("source_type") == "audited_archive_proxy_aft":
+            from research_pipeline import rank
+            return rank(locations, predictions, status, cuisine, options(config_path)["cuisine_scores"],
+                        engine.paths.get("general_cuisine_scores"))
         for row in locations:
             row["survival"] = predictions.get(row["geoid"], {"status": "missing_historical_features", "probability": None})
         if status.get("source_type") == "atharv_tract_export":

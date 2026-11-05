@@ -1,0 +1,110 @@
+{
+  "schema": "local-archive-proxy-two-stage-v1",
+  "local_research_only": true,
+  "verified_business_survival": false,
+  "production_allowed": false,
+  "connected_at": "2026-11-05T15:43:07.835565+00:00",
+  "ranking_weights": {
+    "survival": 0.6,
+    "cuisine_gap": 0.4
+  },
+  "snapshots": [
+    "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-04-v0/historical_core_snapshots.json",
+    "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-12-v1/historical_core_snapshots.json",
+    "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2024-12-v2/partial_historical_snapshots.json"
+  ],
+  "sources": {
+    "model": {
+      "path": "demo/model_assets/archive_proxy_v1/dated_core_complete.json",
+      "sha256": "c9190dac50bd1f1ebcef2d0ed9a07748d179a7227dd499e42a14a55165a3a2b9"
+    },
+    "model_metadata": {
+      "path": "demo/model_assets/archive_proxy_v1/dated_core_complete_meta.json",
+      "sha256": "bf631c16ca062bf3fb2ec3ed59bac8d845b44aec398980b17ec787b8b351059e"
+    },
+    "assessment_validation": {
+      "path": "demo/model_assets/archive_proxy_v1/validation.json",
+      "sha256": "65416fb92c40bc7c4833b13cc0fe2711c5b881d7b2c780f42010237136691f8e"
+    },
+    "assessment_lock": {
+      "path": "demo/model_assets/archive_proxy_v1/assessment_lock.json",
+      "sha256": "793a8d2f0bb030568a20dd514793e1ac500a736969ef38e1ba16b9b3e112819b"
+    },
+    "assessment_metrics": {
+      "path": "demo/model_assets/archive_proxy_v1/primary_metrics.json",
+      "sha256": "a13a5e08705d6bc1877728c90f7df6f22c356a9cda7173051944a6b944ece19a"
+    },
+    "cuisine_scores": {
+      "path": "demo/model_assets/archive_proxy_v1/hex_cuisine_scores.csv",
+      "sha256": "4fa23cb47aa5fc0c611a1ab83dbf87e0a392203cc1c58297d47fdaeb18a6ef43"
+    },
+    "general_cuisine_scores": {
+      "path": "demo/model_assets/archive_proxy_v1/general_restaurant_gap.csv",
+      "sha256": "fbd892d97c6c424ed601420a25998f69f9c6fbac2b6728ed8532f2b0542e7390"
+    },
+    "snapshot_manifest_0": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-04-v0/historical_core_snapshots.json",
+      "sha256": "fb0a0cb94a91f2edfc4babcd83d96914da5346e0bfc0d0c6be3cc8ffa43fc203"
+    },
+    "snapshot_tract_acs_2021": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-04-v0/tract_acs_2021.csv",
+      "sha256": "9a598e50eea29dc553c917da9be0111a005e9e62b55c72a2dd8e2fe291b42122"
+    },
+    "snapshot_tract_lodes_2020": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-04-v0/tract_lodes_2020.csv",
+      "sha256": "620c94d92431fd51d0430f96029d74ec22e56b9de860957cd84fea8db8e5d895"
+    },
+    "snapshot_tract_acs_2022": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-12-v1/tract_acs_2022.csv",
+      "sha256": "7920d5b3691003e919d1085f5506ec55fe1d63382775778710dc1b2d74a56fe3"
+    },
+    "snapshot_tract_lodes_2021": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-12-v1/tract_lodes_2021.csv",
+      "sha256": "90ced3cb27a7dafe32a2f08f5d60db1d41492582d3c4a699feaae5edaf609ca4"
+    },
+    "snapshot_tract_acs_2023": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2024-12-v2/tract_acs_2023.csv",
+      "sha256": "9b0e5fc8442fd004e38f96de76a818cbc2dc5b4696a272054b8293469bc15ea0"
+    },
+    "snapshot_tract_lodes_2022": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2024-12-v2/tract_lodes_2022.csv",
+      "sha256": "8018090b9d289f6be5278498acac5e0fb73cb35017bde47d380387e0e568eb53"
+    },
+    "snapshot_tract_walkability_2021": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2024-12-v2/tract_walkability_2021.csv",
+      "sha256": "759e4e71e6d59fad41041351b7d76870630af7310d7988e7ab69c2afacde29b7"
+    },
+    "snapshot_manifest_1": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2023-12-v1/historical_core_snapshots.json",
+      "sha256": "370f51adf51fb362492a9bf99db391299bc531a49c1b19523254ee3b54d1985a"
+    },
+    "snapshot_manifest_2": {
+      "path": "demo/model_assets/archive_proxy_v1/data/evaluation/snapshots/2024-12-v2/partial_historical_snapshots.json",
+      "sha256": "36da779284bc6d40da91503a24c2a557ecc8ba93a1a40f664441baf8c1718e01"
+    }
+  },
+  "assessment": {
+    "model": "dated_core_complete",
+    "rows": 2234,
+    "finite_proxy_events": 380,
+    "interval_nll": 0.653866588887976,
+    "nll_95_ci": [
+      0.6016791476065703,
+      0.7092920993363657
+    ],
+    "concordance": 0.5451053064741526,
+    "concordance_95_ci": [
+      0.4874050711925036,
+      0.5837059021156954
+    ],
+    "exact_comparable_pairs": 362086,
+    "nta_groups": 37,
+    "bootstrap_replicates": 400,
+    "resolved_3yr_rows": 677,
+    "unresolved_3yr_rows": 1557,
+    "resolved_subset_brier": 0.2907881928117479,
+    "scope": "Previously exposed reserved neighborhoods, archive-disappearance proxy; conditional fitted-model uncertainty; not verified survival"
+  },
+  "note": "Portable research-prototype connection; original model, audit and aggregate input bytes are preserved. Not verified business-survival prediction.",
+  "data_dir": "demo/model_assets/archive_proxy_v1/data"
+}

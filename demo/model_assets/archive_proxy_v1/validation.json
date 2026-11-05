@@ -1,0 +1,31 @@
+{
+  "status": "passed",
+  "candidate_models_replayed": 3,
+  "production_allowed": false,
+  "active_state_unchanged": true,
+  "reserved_used_for_training": 0,
+  "globally_untouched_test": false,
+  "assessment_lock_sha256": "793a8d2f0bb030568a20dd514793e1ac500a736969ef38e1ba16b9b3e112819b",
+  "artifact_sha256": {
+    "recovered_feature_provenance.csv": "3aff214d6d5787bf0e42df4a359f832797372eaae922b6716056de644c50b34a",
+    "primary_results_table.csv": "3d6fc91d5625a49f7dc1c2577a18b06f370c7f58e9a245a3773e98325e44b4a1",
+    "subgroup_results.csv": "24140dd27c5438e0367ead35db3d2c3af1e596ef7595f47ff2cb1dfb4b3da97e",
+    "primary_paired_comparisons.json": "e1b22f3d44387edb5b4b7af8f14bdf46127d8f6705559bfff9ab649dc367d7a1",
+    "secondary_coverage_metrics.json": "a434882d23939ed4caa12e2ce1a3da2955fe2f8280841c8f9b74b4a976253b66",
+    "run_assessment.py": "aac293dff76fe8d4208f34f56ef6b253302262da09823c7531217959398f11b0",
+    "walk_cap12_expanded3_meta.json": "4a1efc6c279b9e4bf74576205ec2d99be050a0726e7df1f9c0735deab4ee4b80",
+    "walk_cap12_expanded3.json": "a84d73e8e0dc751f7fc2c6fa56d3b63c028c557c9644eb89939e875508ce38ae",
+    "reserved_secondary_predictions.csv": "cfee43af17381e449cf6b62fb02394664e5285611bcb63d597d9d4830d1c12cd",
+    "assessment_lock.json": "793a8d2f0bb030568a20dd514793e1ac500a736969ef38e1ba16b9b3e112819b",
+    "dated_core_complete.json": "c9190dac50bd1f1ebcef2d0ed9a07748d179a7227dd499e42a14a55165a3a2b9",
+    "walk_cap12_complete_meta.json": "8354980ac8ee85f1f0089cc92599fadc08e76ebe493c7fa896ab3cccde236d23",
+    "dated_core_complete_meta.json": "bf631c16ca062bf3fb2ec3ed59bac8d845b44aec398980b17ec787b8b351059e",
+    "primary_metrics.json": "a13a5e08705d6bc1877728c90f7df6f22c356a9cda7173051944a6b944ece19a",
+    "constant_complete.json": "868e16cc29d3563c7d5c24b91af20b94403cdb532c898313c831e5ccee36103a",
+    "assessment_summary.json": "baf506b8baadf5b1f7a0b98c41ac2b666c7c971b44b1aa5ec97b7496ae1902b4",
+    "cohort_assignments.csv": "43d2613972d2cc7be6bf9c2ec4ca06bd528117d5ef67c022929ac7bfacec9c20",
+    "reserved_results.png": "8365f70cf220b08278d5cf2b80fc4cf18d8c877d108384c6161306a98a4e3d33",
+    "walk_cap12_complete.json": "cd91522613df276d85210eed210a5c3523a2f27b299fff8f14318f8baeb4d73e",
+    "reserved_primary_predictions.csv": "0bb0d5120d3f2e14c95889add386cab8c23045a19a1f389e2330e57804f826b9"
+  }
+}
