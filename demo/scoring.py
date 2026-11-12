@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 import re
 from evidence_policy import cuisine_support, location_policy
+from brief_keywords import analyze as analyze_brief_keywords, BOROUGHS
 
 
 MODEL_VERSION = "concept-screening-0.3"
@@ -62,17 +63,7 @@ CUISINE_ALIASES = {
 
 
 def cuisine_from_text(text):
-    candidates = []
-    for cuisine in CUISINES:
-        if cuisine in {"any", "vegan", "vegetarian"}:
-            continue
-        phrases = (cuisine.replace("_", " "), *CUISINE_ALIASES.get(cuisine, ()))
-        for phrase in phrases:
-            if re.search(r"\b" + re.escape(phrase) + r"\b", text):
-                # Specific cuisine beats a dietary-only or generic specialty match.
-                priority = 0 if cuisine == "vegetarian_vegan" else 1
-                candidates.append((priority, len(phrase), cuisine))
-    return max(candidates)[2] if candidates else "any"
+    return analyze_brief_keywords(text, CUISINES, CUISINE_ALIASES)["inferred"].get("cuisine", "any")
 
 
 def number(value):
@@ -103,9 +94,10 @@ class Concept:
     def from_args(cls, args):
         cuisine = args.get("cuisine", "any")
         default_style = "fine_dining" if args.get("profile") == "fine_dining" else "quick_service" if args.get("profile") in {"fast_casual", "counter_service", "takeout_delivery", "coffee", "bakery"} else "casual"
-        style = args.get("service_style", default_style)
-        audience = args.get("audience", "residents")
-        daypart = args.get("daypart", "all_day")
+        hints = analyze_brief_keywords(f"{args.get('concept_name', '')} {args.get('description', '')}", CUISINES, CUISINE_ALIASES)["inferred"]
+        style = args.get("service_style") or hints.get("service_style", default_style)
+        audience = args.get("audience") or hints.get("audience", "residents")
+        daypart = args.get("daypart") or hints.get("daypart", "all_day")
         price_tier = args.get("price_tier", "$$")
         price_mode = args.get("price_mode", "exact")
         dietary = args.get("dietary", "none")
@@ -114,11 +106,7 @@ class Concept:
         if cuisine == "any":
             cuisine = cuisine_from_text(concept_text)
         if dietary == "none":
-            for candidate in ("vegan", "vegetarian", "halal", "kosher", "gluten_free"):
-                pattern = r"\bgluten[- ]free\b" if candidate == "gluten_free" else r"\b" + candidate + r"\b"
-                if re.search(pattern, concept_text):
-                    dietary = candidate
-                    break
+            dietary = hints.get("dietary", "none")
         check = number(PRICE_TIERS.get(price_tier) if price_mode == "tier" else args.get("average_check", 35))
         if cuisine not in CUISINES or style not in {"quick_service", "casual", "fine_dining"}:
             raise ValueError("Choose a supported cuisine and service style.")
@@ -141,31 +129,34 @@ def resolve_concept(args):
     description = str(args.get("description", "")).strip()
     text = f"{name} {description}".lower()
     profile = str(args.get("profile", "")).strip()
-    profiles = {
-        "bar": ("gastropub", "cocktail bar", "wine bar", "with bar"),
-        "restaurant": ("restaurant", "bistro", "sit down", "sit-down"),
-        "coffee": ("cafe", "café", "coffee shop"),
-        "fast_casual": ("fast casual",),
-        "counter_service": ("counter service",),
-        "bakery": ("bakery", "pastry shop"),
-        "fine_dining": ("fine dining",),
-        "takeout_delivery": ("takeout", "take-out", "delivery only"),
-    }
+    analysis = analyze_brief_keywords(text, CUISINES, CUISINE_ALIASES)
+    profiles = {"bar", "restaurant", "coffee", "fast_casual", "counter_service", "bakery", "fine_dining", "takeout_delivery"}
     if not profile:
-        profile = next((key for key, terms in profiles.items() if any(term in text for term in terms)), "restaurant")
+        profile = analysis["inferred"].get("profile", "restaurant")
     if profile not in profiles:
         raise ValueError("Choose a supported restaurant format.")
+    borough = str(args.get("borough", "")).strip()
+    if borough and borough not in BOROUGHS:
+        raise ValueError("Choose a supported borough.")
+    if "borough" not in args:
+        borough = analysis["inferred"].get("borough", "")
     values = dict(args)
     values["profile"] = profile
     concept = Concept.from_args(values)
     return {
         "name": name or "Restaurant Concept",
         "profile": profile,
+        "borough": borough,
+        "recognized_keywords": analysis["recognized_keywords"],
+        "context_preferences": analysis["context_preferences"],
+        "ambiguities": analysis["ambiguities"],
         "concept": concept.public(),
         "field_sources": {
             "cuisine": "entered" if args.get("cuisine", "any") != "any" else "inferred" if concept.cuisine != "any" else "unspecified",
             "dietary": "entered" if args.get("dietary", "none") != "none" else "inferred" if concept.dietary != "none" else "unspecified",
             "profile": "entered" if args.get("profile") else "inferred" if profile != "restaurant" else "default",
+            **{key: "entered" if args.get(key) else "inferred" if key in analysis["inferred"] else "default" for key in ("service_style", "audience", "daypart")},
+            "borough": "entered" if args.get("borough") else "inferred" if borough else "unspecified",
             "price": "entered" if concept.price_mode == "exact" and args.get("average_check") else "tier_assumption" if concept.price_mode == "tier" else "default",
         },
         "cuisine_evidence": "unspecified" if concept.cuisine == "any" else "separately_classified" if CUISINES[concept.cuisine] else "not_separately_classified",

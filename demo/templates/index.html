@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Groundwork | Location Intelligence</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/maplibre/maplibre-gl.css') }}" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=20261109-product" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=20261111-jas-local" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}?v=20261029-planning" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/explorers.css') }}?v=20261029" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/entry.css') }}?v=20261109-product" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/product.css') }}?v=20261109-product" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/entry.css') }}?v=20261111-jas-local" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/product.css') }}?v=20261111-jas-local" />
   </head>
   <body>
     <div class="app-frame">
@@ -33,6 +33,7 @@
           </div>
         </div>
 
+        <p class="brief-budget-summary" id="activeBudget">$18k / month budget</p>
         <button class="brief-edit" id="briefEditButton" type="button">Edit restaurant brief</button>
         <details class="control-group rail-filters"><summary>Quick filters</summary>
           <div class="control-field concept-search" hidden>
@@ -104,7 +105,7 @@
                 <circle cx="11" cy="11" r="7"></circle>
                 <path d="m16 16 4 4"></path>
               </svg>
-              <input id="searchInput" type="search" placeholder="Search Places Or Restaurant Ideas" autocomplete="off" role="combobox" aria-label="Search Locations Or Restaurant Ideas" aria-autocomplete="list" aria-expanded="false" aria-controls="headerConceptSuggestions" />
+              <input id="searchInput" type="search" placeholder="Search places" autocomplete="off" role="combobox" aria-label="Search locations or properties" aria-autocomplete="list" aria-expanded="false" aria-controls="headerConceptSuggestions" />
               <div id="headerConceptSuggestions" class="concept-suggestions" role="listbox" hidden></div>
             </div>
             <button class="icon-button" id="refreshButton" title="Refresh Dashboard Data" type="button">
@@ -152,6 +153,7 @@
             <div class="module-head">
               <div>
                 <h2 id="mapModeTitle">NYC Score Surface</h2>
+                <p id="boroughHighlightStatus" class="borough-highlight-status" role="status"></p>
               </div>
               <div class="module-tabs">
                 <select id="mapInventorySelect" aria-label="Map Inventory"><option value="properties">Spaces & scenarios</option><option value="areas">Recommended Areas</option></select>
@@ -163,7 +165,7 @@
                   <optgroup label="Competition"><option value="competition_balance">Competition Balance</option><option value="market_gap">Cuisine Supply</option></optgroup>
                   <optgroup label="Commercial Fit"><option value="economics">Commercial Fit</option><option value="location_score">Overall Location Fit</option></optgroup>
                 </select>
-                <details class="map-options"><summary>Display options</summary><label class="restaurant-toggle" hidden><input id="showRestaurantsToggle" type="checkbox" /> Existing Restaurants</label>
+                <details class="map-options"><summary>Display options</summary><label class="borough-toggle"><input id="highlightBoroughs" type="checkbox" checked /> Boroughs</label><label class="restaurant-toggle" hidden><input id="showRestaurantsToggle" type="checkbox" /> Existing Restaurants</label>
                 <select id="mapLayerSelect" aria-label="Map Layer">
                   <option value="opportunity">Location Score</option>
                   <option value="walkability">Walkability</option>
@@ -189,6 +191,7 @@
           </div>
 
           <aside class="intel-module">
+            <nav id="resultNavigation" class="result-navigation" aria-label="Browse ranked results" hidden></nav>
             <div class="selected-header">
               <div>
                 <div class="eyebrow">Selected Location</div>
@@ -532,6 +535,8 @@
               <label class="control-field"><span>Preferred Area <em>Optional</em></span><select id="briefArea"><option value="">Anywhere in NYC</option><option value="Brooklyn">Brooklyn</option><option value="Queens">Queens</option><option value="Manhattan">Manhattan</option><option value="Bronx">Bronx</option><option value="Staten Island">Staten Island</option></select></label>
               <div class="control-field wide description-field"><label for="briefDescription">Describe Your Concept <em>Optional</em></label><textarea id="briefDescription" maxlength="500" rows="2" placeholder="e.g. A neighborhood café with seasonal pastries" aria-controls="descriptionSuggestions" aria-expanded="false"></textarea><small>What makes your restaurant different?</small><div class="description-suggestions" id="descriptionSuggestions" aria-label="Description suggestions" hidden></div></div>
             </div>
+            <div class="brief-keyword-preview" id="briefKeywordPreview" role="status" aria-live="polite"></div>
+            <details class="brief-keyword-details" id="briefKeywordDetails" hidden><summary>Recognized preferences</summary><p id="briefKeywordContext"></p></details>
             <details class="dining-profile" id="diningProfile"><summary>Dining Profile <em>Optional</em></summary><div class="brief-fields">
               <label class="control-field"><span>Service Style</span><select id="briefServiceStyle"><option value="">No preference</option><option value="quick_service">Quick Service</option><option value="casual">Casual Dining</option><option value="fine_dining">Fine Dining</option></select></label>
               <label class="control-field"><span>Target Customers</span><select id="briefAudience"><option value="">No preference</option><option value="residents">Local Residents</option><option value="workers">Nearby Workers</option><option value="destination">Destination Diners</option></select></label>
@@ -557,11 +562,11 @@
     <script>window.GROUNDWORK_MENU_OWNER = {{ (email or 'guest')|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }};</script>
     <script src="{{ url_for('static', filename='vendor/maplibre/maplibre-gl.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/explorers.js') }}?v=20261109-product"></script>
+    <script src="{{ url_for('static', filename='js/explorers.js') }}?v=20261111-jas-local"></script>
     <script src="{{ url_for('static', filename='js/planning.js') }}?v=20261028"></script>
     <script src="{{ url_for('static', filename='js/menu_lab.js') }}?v=20261029"></script>
     <script src="{{ url_for('static', filename='js/business_workspace.js') }}?v=20261029"></script>
-    <script src="{{ url_for('static', filename='js/entry.js') }}?v=20261109-product"></script>
-    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=20261109-product"></script>
+    <script src="{{ url_for('static', filename='js/entry.js') }}?v=20261111-jas-local"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=20261111-jas-local"></script>
   </body>
 </html>

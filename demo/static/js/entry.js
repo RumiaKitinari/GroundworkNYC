@@ -151,6 +151,8 @@ descriptionField.addEventListener("keydown", event => {
 descriptionField.addEventListener("blur", () => setTimeout(closeDescriptionSuggestions, 120));
 
 function syncEntryFields() {
+  scheduleKeywordPreview();
+  document.querySelector("#briefArea").dataset.explicit = String(entryHasSavedBrief || entryHasSubmitted);
   if (!entryHasSavedBrief && !entryHasSubmitted) {
     selectedIdea=null;ideaInput.value="";cuisineInput.value="";cuisineSelect.value="";
     document.querySelector("#briefPriceTier").value="";
@@ -178,12 +180,92 @@ function syncEntryFields() {
   document.querySelector("#briefSkip").textContent = "Back to Dashboard";
 }
 
-function submitEntryBrief() {
+let keywordRequest = 0;
+let keywordTimer = null;
+const keywordPreview = document.querySelector("#briefKeywordPreview");
+function entryKeywordPayload() {
+  const custom = document.querySelector("#briefCustomIdea").value.trim();
+  return {
+    concept_name: `${selectedIdea?.value === "other" ? custom : ideaInput.value} ${cuisineInput.value}`.trim(),
+    description: descriptionField.value.trim(),
+    profile: selectedIdea?.value === "other" ? "" : selectedIdea?.profile || "",
+    cuisine: cuisineSelect.value || "any", dietary: document.querySelector("#briefDietary").value || "none",
+    ...(document.querySelector("#briefArea").value || document.querySelector("#briefArea").dataset.explicit === "true"
+      ? {borough:document.querySelector("#briefArea").value} : {}),
+    service_style: document.querySelector("#briefServiceStyle").value,
+    audience: document.querySelector("#briefAudience").value,
+    daypart: document.querySelector("#briefDaypart").value,
+    price_mode: "tier", price_tier: document.querySelector("#briefPriceTier").value || "$$",
+  };
+}
+async function resolveEntryKeywords(payload) {
+  const response = await fetch("/api/concepts/resolve", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "Unable to interpret this brief.");
+  return result;
+}
+function showKeywordInterpretation(result) {
+  const labels = {service_style:{quick_service:"Quick service",casual:"Casual dining",fine_dining:"Fine dining"},
+    audience:{workers:"Nearby workers",residents:"Local residents",destination:"Destination diners"},
+    daypart:{morning:"Morning",lunch:"Lunch",evening:"Evening",all_day:"All day"}};
+  const values = [];
+  if (result.concept.cuisine !== "any") values.push([...cuisineSelect.options].find(o=>o.value===result.concept.cuisine)?.textContent || result.concept.cuisine);
+  for (const field of ["service_style","audience","daypart"]) {
+    if (result.field_sources[field] !== "default") values.push(labels[field][result.concept[field]]);
+  }
+  if (result.concept.dietary !== "none") values.push(result.concept.dietary.replaceAll("_"," "));
+  if (result.borough) values.push(result.borough);
+  keywordPreview.textContent = values.length ? `Brief understood as: ${[...new Set(values)].join(" · ")}` : "Describe your concept to identify relevant preferences.";
+  const payload = entryKeywordPayload();
+  const ambiguous = Object.keys(result.ambiguities || {}).filter(field=>!payload[field] || ["none","any"].includes(payload[field]));
+  if (ambiguous.length) keywordPreview.textContent += ` Multiple ${ambiguous.join(" / ")} choices mentioned; use the fields to choose.`;
+  const notes = result.context_preferences || [];
+  document.querySelector("#briefKeywordDetails").hidden = !notes.length;
+  document.querySelector("#briefKeywordContext").textContent = notes.length ? `${notes.join(" · ")}. Saved in your description; these preferences are not applied as property filters.` : "";
+}
+function scheduleKeywordPreview() {
+  clearTimeout(keywordTimer);
+  const ticket = ++keywordRequest;
+  keywordTimer = setTimeout(async () => {
+    try {
+      const result = await resolveEntryKeywords(entryKeywordPayload());
+      if (ticket === keywordRequest) showKeywordInterpretation(result);
+    } catch {
+      if (ticket === keywordRequest) keywordPreview.textContent = "Select your preferences in the fields, or try the description again.";
+    }
+  }, 300);
+}
+for (const id of ["briefConceptName","briefCustomIdea","cuisineSearch","briefCustomCuisine","briefDescription","briefArea","briefServiceStyle","briefAudience","briefDaypart","briefDietary"]) {
+  document.getElementById(id).addEventListener("input", scheduleKeywordPreview);
+  document.getElementById(id).addEventListener("change", scheduleKeywordPreview);
+}
+document.querySelector("#briefArea").addEventListener("change", () => {
+  document.querySelector("#briefArea").dataset.explicit = "true";
+  scheduleKeywordPreview();
+});
+
+async function submitEntryBrief() {
   const price = document.querySelector("#briefPriceTier"), customIdea = document.querySelector("#briefCustomIdea"), customCuisine = document.querySelector("#briefCustomCuisine");
   const exactIdea = ideaOptions.find(item => normalizeConceptText(item.label) === normalizeConceptText(ideaInput.value));
   if (!selectedIdea && exactIdea) {selectedIdea=exactIdea;ideaInput.value=exactIdea.label;}
   const exactCuisine = [...cuisineSelect.options].find(option => option.value && normalizeConceptText(option.textContent) === normalizeConceptText(cuisineInput.value));
   if (!cuisineSelect.value && exactCuisine) cuisineSelect.value=exactCuisine.value;
+  clearTimeout(keywordTimer);
+  keywordRequest++;
+  let interpreted;
+  const keywordPayload = entryKeywordPayload();
+  try {
+    interpreted = await resolveEntryKeywords(keywordPayload);
+    if (JSON.stringify(keywordPayload) !== JSON.stringify(entryKeywordPayload())) return;
+    showKeywordInterpretation(interpreted);
+    if (!cuisineSelect.value && interpreted.concept.cuisine !== "any") {
+      cuisineSelect.value = interpreted.concept.cuisine;
+      cuisineInput.value = cuisineSelect.selectedOptions[0]?.textContent || "";
+    }
+  } catch (error) {
+    keywordPreview.textContent = error.message;
+    return;
+  }
   const checks = [["ideaError",Boolean(selectedIdea && ideaInput.value === selectedIdea.label)], ["cuisineError",Boolean(cuisineSelect.value && cuisineSelect.value !== "any")], ["priceError",Boolean(price.value)]];
   checks.forEach(([id,valid],index) => {
     document.getElementById(id).hidden=valid;
@@ -197,11 +279,11 @@ function submitEntryBrief() {
   const description=[descriptionField.value.trim(),cuisineSelect.value === "custom" ? `Cuisine: ${customCuisine.value.trim()}` : ""].filter(Boolean).join(". ");
   if (description.length>500) {descriptionField.setCustomValidity("Keep the concept and custom cuisine within 500 characters.");descriptionField.reportValidity();return;}
   Object.assign(state,{conceptName:selectedIdea.value === "other" ? customIdea.value.trim() : selectedIdea.label,
-    profile:selectedIdea.profile,cuisine:cuisineSelect.value,priceTier:price.value,priceMode:"tier",averageCheck:PRICE_DEFAULTS[price.value],
-    dietary:document.querySelector("#briefDietary").value || "none",description,
-    dealType:document.querySelector("#briefDeal").value || "either",preferredArea:document.querySelector("#briefArea").value,
-    serviceStyle:document.querySelector("#briefServiceStyle").value || defaultServiceStyle(selectedIdea.profile),
-    audience:document.querySelector("#briefAudience").value || "residents",daypart:document.querySelector("#briefDaypart").value || "all_day",
+    profile:interpreted.profile,cuisine:interpreted.concept.cuisine,priceTier:price.value,priceMode:"tier",averageCheck:PRICE_DEFAULTS[price.value],
+    dietary:interpreted.concept.dietary,description,
+    dealType:document.querySelector("#briefDeal").value || "either",preferredArea:interpreted.borough,
+    serviceStyle:interpreted.concept.service_style,
+    audience:interpreted.concept.audience,daypart:interpreted.concept.daypart,
     rentCap:Number(document.querySelector("#briefBudget").value || 18000),purchaseBudget:Number(document.querySelector("#briefPurchaseBudget").value || 3000000)});
   state.ideaChoice=selectedIdea.value; sampleMode=false;
   entryHasSubmitted=true;selectedId=null;selectedPropertyId=null;syncBriefControls();persistBrief();closeBrief();selectView("discover");loadDashboard();

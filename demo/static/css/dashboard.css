@@ -2017,3 +2017,28 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--cyan); outline-
 .research-results a {text-decoration:none;display:inline-block;white-space:normal}
 
 .workspace[aria-busy="true"] .lower-grid, .workspace[aria-busy="true"] .analysis-navigation {opacity:.5;pointer-events:none}
+/* Brief owns search criteria; the overview retains only map display controls. */
+.brief-budget-summary { color: var(--muted); font-size: 12px; margin: 0 0 18px; }
+.borough-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); white-space: nowrap; cursor: pointer; }
+.borough-toggle input { accent-color: #248fbd; width: 15px; height: 15px; }
+.borough-highlight-status { margin: 5px 0 0; padding: 0; color: var(--muted); font-size: 12px; }
+.borough-highlight-status:empty { display: none; }
+.map-display-options { position: relative; }
+.map-display-options summary { cursor: pointer; font-size: 12px; color: var(--text); padding: 9px; border: 1px solid var(--line); border-radius: 4px; }
+.map-display-menu { position: absolute; z-index: 15; right: 0; top: calc(100% + 5px); width: 255px; padding: 14px; background: var(--panel, #182b34); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 24px #0003; display: grid; gap: 12px; }
+.map-display-menu label { display: grid; gap: 5px; color: var(--text); font-size: 12px; }
+.module-tabs .map-display-menu select { width: 100%; }
+.brief-keyword-preview { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 14px 0 6px; }
+.brief-keyword-details { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.brief-keyword-details summary { cursor: pointer; }
+@media(max-width:700px) { .map-display-menu { width: 230px; } }
+.property-map-precision { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.selected-property-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.selected-property-actions .quiet-action { flex: 1; }
+
+.result-navigation { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid var(--line); }
+.result-navigation[hidden], .legend-precision-entry[hidden] { display:none; }
+.result-navigation span { font-size:12px; color:var(--muted); white-space:nowrap; }
+.result-navigation button { flex:0 0 38px; width:38px; min-width:38px; min-height:36px; padding:0; font-size:18px; }
+.result-navigation button:disabled { opacity:.35; cursor:default; }
+.legend-approximate-dot { display:block; width:12px; height:12px; border-radius:50%; background:#fff; border:3px solid #398c73; box-sizing:border-box; }

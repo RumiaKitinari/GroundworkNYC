@@ -14,6 +14,10 @@ let selectedPropertyId = null;
 let OVERVIEW_RESULT_LIMIT = [5, 10, 15, 20, 25, 30, 35].includes(Number(localStorage.getItem("groundwork-result-limit"))) ? Number(localStorage.getItem("groundwork-result-limit")) : 5;
 let propertyMapData = null;
 let nycBoundaryData = null;
+let boroughBoundaryData = null;
+let boroughBoundaryPending = false;
+let boroughBoundaryRetryAfter = 0;
+let highlightBoroughs = true;
 let nycBoundaryPending = false;
 let nycBoundaryRetryAfter = 0;
 let activeView = "discover";
@@ -640,9 +644,7 @@ function syncTransactionFields() {
   const purchaseOnly = state.dealType === "purchase";
   document.querySelector("#monthlyBudgetField").hidden = purchaseOnly;
   document.querySelector("#purchaseBudgetField").hidden = state.dealType === "lease";
-  document.querySelector(".range-control").hidden = purchaseOnly;
-  document.querySelector("#purchaseTarget").hidden = !purchaseOnly;
-  document.querySelector("#purchaseTargetValue").textContent = fmtPrice(state.purchaseBudget);
+
 }
 
 function syncPriceModeControls() {
@@ -822,7 +824,7 @@ function renderConceptSuggestions(input) {
   const properties = input.id === "searchInput" && dashboard && query.length >= 2
     ? (dashboard.properties || []).filter(row => normalizeConceptText(`${row.id} ${row.address} ${row.location_name} ${row.borough}`).includes(query)).slice(0, 5)
       .map(row => ({kind: "property", id: row.id, title: `${row.address} · ${row.price_label}`})) : [];
-  visibleSuggestions = properties.length || locations.length ? [...properties, ...locations] : conceptSuggestionsFor(input.value);
+  visibleSuggestions = input.id === "searchInput" ? [...properties, ...locations] : conceptSuggestionsFor(input.value);
   selectedSuggestionIndex = -1;
   list.replaceChildren();
   visibleSuggestions.forEach((item, index) => {
@@ -837,7 +839,7 @@ function renderConceptSuggestions(input) {
   if (!visibleSuggestions.length && input.id === "searchInput" && query.length >= 2) {
     const empty = document.createElement("div");
     empty.className = "search-empty";
-    empty.textContent = "No matching locations or restaurant ideas";
+    empty.textContent = "No matching locations or properties";
     list.append(empty);
   }
   list.hidden = !list.childElementCount;
@@ -950,6 +952,37 @@ function overviewRecommendations(kind = mapInventory) {
     ? (dashboard.properties || []).filter(row => row.lead_type !== "registry_record")
     : dashboard.locations;
   return rows.slice(0, OVERVIEW_RESULT_LIMIT);
+}
+
+function selectOverviewResult(id, focus = true) {
+  const propertyMode = mapInventory === "properties" && !isHexLayer();
+  const row = overviewRecommendations(propertyMode ? "properties" : "areas").find(item => item.id === id);
+  if (!row) return;
+  selectedPropertyId = propertyMode ? row.id : null;
+  selectedId = propertyMode ? row.location_id : row.id;
+  renderAll();
+  revealSelectedRanking();
+  if (focus) {
+    const center = mapCoordinates(row);
+    if (center && locationMap) locationMap.flyTo({center, zoom: activeBasemap === "buildings3d" ? 17 : propertyMode ? 15 : 13});
+  }
+}
+
+function renderResultNavigation() {
+  const propertyMode = mapInventory === "properties" && !isHexLayer();
+  const rows = overviewRecommendations(propertyMode ? "properties" : "areas");
+  const index = rows.findIndex(row => row.id === (propertyMode ? selectedPropertyId : selectedId));
+  const nav = document.querySelector("#resultNavigation");
+  nav.hidden = !rows.length;
+  nav.innerHTML = `<button type="button" class="quiet-action" id="previousResult" aria-label="Previous result" ${index <= 0 ? "disabled" : ""}>←</button><span role="status">${index < 0 ? "Choose a result" : `Result ${index + 1} of ${rows.length}`}</span><button type="button" class="quiet-action" id="nextResult" aria-label="Next result" ${index < 0 || index >= rows.length - 1 ? "disabled" : ""}>→</button>`;
+  for (const [id, offset] of [["previousResult", -1], ["nextResult", 1]]) {
+    document.querySelector(`#${id}`).addEventListener("click", () => {
+      const target = rows[index + offset];
+      if (!target || index < 0) return;
+      selectOverviewResult(target.id);
+      document.querySelector(`#${id}`)?.focus({preventScroll:true});
+    });
+  }
 }
 
 function renderMetrics() {
@@ -1253,6 +1286,29 @@ async function handleRestaurantClick(event) {
   return true;
 }
 
+function mapCoordinates(record) {
+  if (!record || record.latitude == null || record.longitude == null || record.latitude === "" || record.longitude === "") return null;
+  const latitude = Number(record.latitude), longitude = Number(record.longitude);
+  return Number.isFinite(latitude) && Number.isFinite(longitude) && latitude >= 40.45 && latitude <= 40.95 && longitude >= -74.3 && longitude <= -73.65
+    ? [longitude, latitude] : null;
+}
+
+function focusPropertyOnMap(property) {
+  const center = mapCoordinates(property);
+  if (!center || !locationMap) return;
+  locationMap.flyTo({center, zoom:activeBasemap === "buildings3d" ? 17 : 15});
+}
+
+function selectedMapPoint() {
+  const property = (dashboard?.properties || []).find(row => row.id === selectedPropertyId);
+  return mapCoordinates(property || selectedLocation());
+}
+
+function propertyPrecisionLabel(property) {
+  return property.lead_type === "synthetic" || property.location_precision === "tract_approximate"
+    ? "Approximate area point; no verified building" : "Source-reported point; building match unverified";
+}
+
 async function changeMapView(next) {
   const request = ++mapViewRequestId;
   if (!locationMap || !["streets", "aerial", "buildings3d"].includes(next)) return;
@@ -1271,6 +1327,7 @@ async function changeMapView(next) {
   }
   if (request !== mapViewRequestId) return;
   activeBasemap = next;
+  document.querySelector("#mapBasemapSelect").value = next;
   restaurantStyleRevision++;
   restaurantPopup?.remove();
   syncRestaurantVisibility();
@@ -1280,7 +1337,8 @@ async function changeMapView(next) {
   locationMap.setStyle(style || mapStyle(next));
   applyMapLimits(next);
   if (next === "buildings3d") {
-    locationMap.easeTo({pitch: 54, bearing: -18, duration: 550});
+    const center = selectedMapPoint();
+    locationMap.easeTo({...(center ? {center} : {}), zoom:Math.max(locationMap.getZoom(), 17), pitch: 54, bearing: -18, duration: 550});
     setMapViewStatus("Loading 3D buildings...");
   } else {
     locationMap.easeTo({pitch: 0, bearing: 0, duration: 300});
@@ -1349,21 +1407,71 @@ function installNycBoundary() {
     return;
   }
   if (!locationMap.isStyleLoaded()) return;
-  const ids = ["nyc-context-mask", "nyc-boundary-halo", "nyc-boundary-line"];
+  const ids = ["nyc-context-mask"];
+  for (const id of ["nyc-boundary-halo", "nyc-boundary-line"]) {
+    if (locationMap.getLayer(id)) locationMap.removeLayer(id);
+  }
   if (!locationMap.getSource("nyc-city-partition")) {
     locationMap.addSource("nyc-city-partition", {type:"geojson",data:nycBoundaryData});
     locationMap.addLayer({id:ids[0],type:"fill",source:"nyc-city-partition",filter:["==",["get","kind"],"outside"],paint:{"fill-color":"#102030","fill-opacity":.27}});
-    locationMap.addLayer({id:ids[1],type:"line",source:"nyc-city-partition",filter:["==",["get","kind"],"outline"],paint:{"line-color":"#ffffff","line-opacity":.35,"line-width":["interpolate",["linear"],["zoom"],9,2,14,3]}});
-    locationMap.addLayer({id:ids[2],type:"line",source:"nyc-city-partition",filter:["==",["get","kind"],"outline"],paint:{"line-color":"#2764d8","line-opacity":.6,"line-width":["interpolate",["linear"],["zoom"],9,1,14,1.6]}});
   }
   const opacity = activeBasemap === "aerial" ? .14 : currentTheme === "dark" ? .14 : .08;
   if (locationMap.getPaintProperty(ids[0],"fill-opacity") !== opacity) locationMap.setPaintProperty(ids[0],"fill-opacity",opacity);
   // Keep the city partition above heatmaps, but below every interactive marker and label.
   const foreground = ["restaurant-clusters", "restaurant-points", "property-clusters", "property-points", "property-selection",
     "restaurant-cluster-count", "property-cluster-count", "property-rank-label", "property-selection-rank"].filter(id=>locationMap.getLayer(id));
-  const ordered = [...ids, ...foreground];
+  const boroughLayers = ["borough-highlight-fill", "borough-highlight-line"].filter(id => locationMap.getLayer(id));
+  const ordered = [...ids, ...boroughLayers, ...foreground];
   const last = locationMap.getStyle().layers.slice(-ordered.length).map(layer=>layer.id);
   if (ordered.some((id,index)=>last[index] !== id)) ordered.forEach(id=>locationMap.moveLayer(id));
+}
+
+function installBoroughHighlight() {
+  const selected = state.preferredArea;
+  const status = document.querySelector("#boroughHighlightStatus");
+  if (status) status.textContent = !highlightBoroughs ? "" : selected ? `${selected} highlighted · Selected in your brief` : "All five boroughs outlined";
+  // A checkbox change must hide existing layers even while new tiles load.
+  if (locationMap?.getStyle()) {
+    for (const id of ["borough-highlight-fill", "borough-highlight-line"]) {
+      if (locationMap.getLayer(id)) locationMap.setLayoutProperty(id, "visibility", highlightBoroughs ? "visible" : "none");
+    }
+  }
+  if (!locationMap?.isStyleLoaded()) return;
+  if (!boroughBoundaryData) {
+    if (boroughBoundaryPending || Date.now() < boroughBoundaryRetryAfter || !highlightBoroughs) return;
+    boroughBoundaryPending = true;
+    fetch("/api/geography/boroughs").then(response => {
+      if (!response.ok) throw new Error("Borough boundaries unavailable");
+      return response.json();
+    }).then(data => {
+      if (data.type !== "FeatureCollection" || data.features?.length !== 5) throw new Error("Incomplete borough geography");
+      boroughBoundaryData = data;
+      installBoroughHighlight();
+    }).catch(() => {
+      boroughBoundaryRetryAfter = Date.now() + 60000;
+      if (status) status.textContent = "Borough outlines unavailable; search filters still apply.";
+    }).finally(() => { boroughBoundaryPending = false; });
+    return;
+  }
+  if (!locationMap.getSource("nyc-boroughs")) {
+    locationMap.addSource("nyc-boroughs", {type:"geojson", data:boroughBoundaryData});
+    locationMap.addLayer({id:"borough-highlight-fill", type:"fill", source:"nyc-boroughs", paint:{"fill-color":"#248fbd", "fill-opacity":0}});
+    // Polygon line layers also stroke every internal hole. Use exterior rings
+    // only so tiny cutouts do not appear as floating island-shaped outlines.
+    const outlines = {type:"FeatureCollection", features:boroughBoundaryData.features.map(feature => ({
+      type:"Feature", properties:feature.properties,
+      geometry:{type:"MultiLineString", coordinates:feature.geometry.type === "MultiPolygon"
+        ? feature.geometry.coordinates.map(polygon => polygon[0]) : [feature.geometry.coordinates[0]]},
+    }))};
+    locationMap.addSource("nyc-borough-outlines", {type:"geojson", data:outlines});
+    locationMap.addLayer({id:"borough-highlight-line", type:"line", source:"nyc-borough-outlines", paint:{"line-color":"#43a9da", "line-width":2}});
+  }
+  const chosen = ["==", ["get", "borough"], selected];
+  for (const id of ["borough-highlight-fill", "borough-highlight-line"]) locationMap.setLayoutProperty(id, "visibility", highlightBoroughs ? "visible" : "none");
+  locationMap.setPaintProperty("borough-highlight-fill", "fill-opacity", selected ? ["case", chosen, .13, 0] : .025);
+  locationMap.setPaintProperty("borough-highlight-line", "line-opacity", selected ? ["case", chosen, 1, .25] : .8);
+  locationMap.setPaintProperty("borough-highlight-line", "line-width", selected ? ["case", chosen, 3.5, 1] : 1.5);
+  installNycBoundary();
 }
 
 function propertyFeatureAtPoint(point) {
@@ -1387,7 +1495,7 @@ function installPropertyLayers() {
   if (!locationMap.getSource("property-opportunities")) {
     locationMap.addSource("property-opportunities", {type: "geojson", data: propertyMapData, cluster: true, clusterMaxZoom: 12, clusterRadius: 35});
     locationMap.addLayer({id: "property-clusters", type: "circle", source: "property-opportunities", filter: ["has", "point_count"], paint: {"circle-color": "#246da5", "circle-opacity": 1, "circle-stroke-color": "#ffffff", "circle-stroke-width": 2, "circle-radius": ["step", ["get", "point_count"], 13, 10, 18, 40, 24]}});
-    locationMap.addLayer({id: "property-points", type: "circle", source: "property-opportunities", filter: ["!", ["has", "point_count"]], paint: {"circle-color": ["get", "color"], "circle-radius": ["case", ["get", "selected"], 16, 13], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2}});
+    locationMap.addLayer({id: "property-points", type: "circle", source: "property-opportunities", filter: ["!", ["has", "point_count"]], paint: {"circle-color": ["case", ["==", ["get", "approximate"], true], "#ffffff", ["get", "color"]], "circle-radius": ["case", ["get", "selected"], 16, 13], "circle-stroke-color": ["case", ["==", ["get", "approximate"], true], ["get", "color"], "#ffffff"], "circle-stroke-width": 3}});
     const font = locationMap.getStyle().layers.find(layer => layer.type === "symbol" && Array.isArray(layer.layout?.["text-font"]))?.layout["text-font"] || ["Open Sans Regular"];
     locationMap.addLayer({id:"property-cluster-count",type:"symbol",source:"property-opportunities",filter:["has","point_count"],layout:{"text-field":["get","point_count_abbreviated"],"text-font":font,"text-size":12,"text-allow-overlap":true},paint:{"text-color":"#ffffff"}});
     locationMap.addLayer({id:"property-rank-label",type:"symbol",source:"property-opportunities",filter:["!",["has","point_count"]],layout:{"text-field":["to-string",["get","rank"]],"text-font":font,"text-size":10,"text-allow-overlap":true},paint:{"text-color":"#102a33","text-halo-color":"#ffffff","text-halo-width":.7}});
@@ -1401,7 +1509,7 @@ function installPropertyLayers() {
   }] : []};
   if (!locationMap.getSource("property-selection")) {
     locationMap.addSource("property-selection", {type:"geojson", data:selection});
-    locationMap.addLayer({id:"property-selection",type:"circle",source:"property-selection",paint:{"circle-color":["get","color"],"circle-radius":16,"circle-stroke-color":"#ffffff","circle-stroke-width":4}});
+    locationMap.addLayer({id:"property-selection",type:"circle",source:"property-selection",paint:{"circle-color":["case",["==",["get","approximate"],true],"#ffffff",["get","color"]],"circle-radius":18,"circle-stroke-color":["get","color"],"circle-stroke-width":5}});
     const font = locationMap.getStyle().layers.find(layer => layer.type === "symbol" && Array.isArray(layer.layout?.["text-font"]))?.layout["text-font"] || ["Open Sans Regular"];
     locationMap.addLayer({id:"property-selection-rank",type:"symbol",source:"property-selection",layout:{"text-field":["to-string",["get","rank"]],"text-font":font,"text-size":11,"text-allow-overlap":true},paint:{"text-color":"#102a33","text-halo-color":"#ffffff","text-halo-width":1}});
   } else {
@@ -1448,6 +1556,7 @@ function renderMap() {
     });
     locationMap.on("idle", () => {
       installNycBoundary();
+      installBoroughHighlight();
       installPropertyLayers();
       if (activeBasemap === "buildings3d" && !locationMap.getSource("existing-restaurants")) installRestaurantLayers(restaurantStyleRevision);
       if (isHexLayer() && !locationMap.getLayer("concept-hex-fill")) showHexLayer();
@@ -1464,6 +1573,7 @@ function renderMap() {
     });
     locationMap.on("style.load", () => {
       installNycBoundary();
+      installBoroughHighlight();
       installPropertyLayers();
       if (isHexLayer()) showHexLayer();
     });
@@ -1516,7 +1626,7 @@ function renderMap() {
       } else {
         const property = dashboard.properties.find(row => row.id === feature.properties.property_id);
         if (!property) return;
-        selectedPropertyId = property.id; selectedId = property.location_id; renderAll();
+        selectOverviewResult(property.id, false);
       }
     });
     locationMap.on("click", (event) => {
@@ -1568,8 +1678,7 @@ function renderMap() {
     document.querySelector("#mapStage").append(expand);
     const legend = document.createElement("div");
     legend.className = "map-legend";
-    legend.innerHTML = '<div><b class="legend-recommendation-dot"></b><span>Recommended Area</span><span>0</span><i></i><span>100</span></div><div class="legend-restaurant-entry" hidden><b class="legend-restaurant-dot"></b><span>Existing Restaurant</span></div>';
-    legend.insertAdjacentHTML("beforeend", '<div><b class="nyc-boundary-key"></b><span>NYC Boundary</span></div>');
+    legend.innerHTML = '<div><b class="legend-recommendation-dot"></b><span>Recommended Area</span><span>0</span><i></i><span>100</span></div><div class="legend-precision-entry" hidden><b class="legend-approximate-dot"></b><span>Hollow = approximate scenario</span></div><div class="legend-restaurant-entry" hidden><b class="legend-restaurant-dot"></b><span>Existing Restaurant</span></div>';
     document.querySelector("#mapStage").append(legend);
     syncRestaurantVisibility();
   }
@@ -1589,7 +1698,7 @@ function renderMap() {
       .map((location,index) => ({location, latitude: location.latitude, longitude: location.longitude, id: location.id, rank:index + 1}));
   const locations = points.filter(row => row.location && Number.isFinite(row.latitude) && Number.isFinite(row.longitude) && row.latitude >= 40.45 && row.latitude <= 40.95 && row.longitude >= -74.3 && row.longitude <= -73.65);
   if (mapInventory === "properties") {
-    propertyMapData = {type:"FeatureCollection",features:locations.map(point => ({type:"Feature",geometry:{type:"Point",coordinates:[point.longitude,point.latitude]},properties:{property_id:point.property.id,rank:point.rank,color:colorFor(activeLayer === "inverse_walkability" ? point.property.customer_access?.index : activeMetric(point.location)),selected:point.property.id === selectedPropertyId}}))};
+    propertyMapData = {type:"FeatureCollection",features:locations.map(point => ({type:"Feature",geometry:{type:"Point",coordinates:[point.longitude,point.latitude]},properties:{property_id:point.property.id,rank:point.rank,color:colorFor(activeLayer === "inverse_walkability" ? point.property.customer_access?.index : activeMetric(point.location)),approximate:point.property.lead_type === "synthetic" || point.property.location_precision === "tract_approximate",selected:point.property.id === selectedPropertyId}}))};
     locationMap.getSource("property-opportunities")?.setData(propertyMapData);
   }
   installPropertyLayers();
@@ -1599,6 +1708,7 @@ function renderMap() {
   document.querySelector("#mapLayerSelect").disabled = !!activeHeatMetric;
   document.querySelector("#mapInventorySelect").hidden = isHexLayer();
   document.querySelector("#mapLayerSelect").hidden = !!activeHeatMetric;
+  document.querySelector(".legend-precision-entry").hidden = mapInventory !== "properties" || !propertyMapData?.features.some(row => row.properties.approximate);
   document.querySelector(".map-legend")?.classList.toggle("is-hex", isHexLayer());
   document.querySelector(".legend-recommendation-dot + span").textContent = mapInventory === "properties" && !isHexLayer() ? "Property Scenario / Lead" : "Recommended Area";
   const selectedArea = selectedLocation();
@@ -1667,12 +1777,18 @@ function assessmentBasis(location) {
 }
 
 function renderIntel() {
+  renderResultNavigation();
   const location = selectedLocation();
   const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
   const summary = document.querySelector("#selectedPropertySummary");
   summary.hidden = !property;
-  summary.innerHTML = property ? `<span class="eyebrow">${propertyRecordLabel(property)}</span><strong>${escapeHtml(property.address)}</strong><div><span>${property.transaction === "purchase" ? "Purchase" : property.transaction === "lease" ? "Lease" : "Terms"}</span><b>${property.lead_type === "registry_record" ? "Not recorded" : escapeHtml(property.price_label)}</b></div><div><span>Floor area</span><b>${property.sqft > 0 ? `${displayNumber(property.sqft)} SF` : "Unavailable"}</b></div><button type="button" class="quiet-action" id="inspectSelectedProperty">Property Details</button>` : "";
+  summary.innerHTML = property ? `<span class="eyebrow">${property.lead_type === "synthetic" ? "Synthetic Property Scenario" : "Source-Reported Property Lead"}</span><strong>${escapeHtml(property.address)}</strong><small class="property-map-precision">${propertyPrecisionLabel(property)}</small><div><span>${property.transaction === "purchase" ? "Purchase" : "Lease"}</span><b>${escapeHtml(property.price_label)}</b></div><div><span>Floor Area</span><b>${displayNumber(property.sqft)} Sq Ft</b></div><div class="selected-property-actions"><button type="button" class="quiet-action" id="inspectSelectedProperty">Property Details</button><button type="button" class="quiet-action" id="inspectProperty3d">Inspect in 3D</button></div>` : "";
   document.querySelector("#inspectSelectedProperty")?.addEventListener("click", () => { propertyView = property.lead_type; propertyVisible = Math.max(12, (dashboard.properties || []).filter(row => row.lead_type === propertyView).findIndex(row => row.id === property.id) + 1); renderLease(); selectView("lease"); document.querySelector(`[data-property-card="${CSS.escape(property.id)}"]`)?.scrollIntoView({block:"center"}); });
+  document.querySelector("#inspectProperty3d")?.addEventListener("click", async () => {
+    selectView("discover");
+    await changeMapView("buildings3d");
+    focusPropertyOnMap(property);
+  });
   document.querySelector("#selectedName").textContent = location.name;
   document.querySelector("#selectedMeta").textContent = `${location.borough} · ${titleCase(location.archetype)}`;
   document.querySelector("#selectedScore").textContent = displayNumber(location.opportunity);
@@ -1720,6 +1836,7 @@ function renderRanking() {
   document.querySelector("#recommendationLimit").value = String(OVERVIEW_RESULT_LIMIT);
   document.querySelector("#rankingBasis").textContent = mapInventory === "properties" && !isHexLayer()
     ? dashboard.meta.sort_by === "inverse_walkability" ? "Ordered by property customer access. Area scores describe the surrounding tract and do not determine this ordering."
+    : dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? "Ordered by 60% archive-persistence percentile and 40% cuisine gap inherited from the surrounding tract. Property budgets are eligibility filters; modeled space-match scores do not determine this order. Ties use stable property identifiers."
     : "Synthetic spaces use the existing match index: 70% area score, 23% modeled space readiness and format fit, and 7% budget fit. A better space match can outrank a higher-scoring area. Sourced leads use area score after budget screening. Registry research records are excluded. Match scores do not measure availability or success."
     : "Areas follow the active location or customer-access ranking for your concept and borough. The shortlist is separate from the full eligible population used for averages and medians.";
   const rows = overviewRecommendations("areas");
@@ -1730,13 +1847,12 @@ function renderRanking() {
   if (mapInventory === "properties" && !isHexLayer()) {
     const properties = overviewRecommendations("properties");
     const shown = properties;
-    table.innerHTML = `<div class="table-row header"><span>#</span><span>Space / record type</span><span>Match</span><span>Area</span><span>Access</span><span>Price</span><span>Size</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" aria-current="${row.id === selectedPropertyId}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic · not a listing" : "Sourced lead · verify"} · ${row.transaction === "purchase" ? "Purchase" : "Lease"}</small></button><span class="rank-score">${row.property_match_score ?? row.location_score}</span><span>${row.location_score}</span><span>${row.customer_access?.index ?? "—"}</span><span class="rank-price">${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} SF</span></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
+    table.innerHTML = `<div class="table-row header"><span>#</span><span>Space / record type</span><span>${dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? "Rank score" : "Match"}</span><span>Area</span><span>Access</span><span>Price</span><span>Size</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" aria-current="${row.id === selectedPropertyId}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic · not a listing" : "Sourced lead · verify"} · ${row.transaction === "purchase" ? "Purchase" : "Lease"}</small></button><span class="rank-score">${dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? displayNumber(row.fit_score) : row.property_match_score ?? row.location_score}</span><span>${displayNumber(row.location_score)}</span><span>${row.customer_access?.index ?? "—"}</span><span class="rank-price">${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} SF</span></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
     document.querySelector("#editOpportunityBrief")?.addEventListener("click", () => openBrief());
     document.querySelectorAll("[data-opportunity-property]").forEach(row => {
       const choose = () => {
         const property = properties.find(item => item.id === row.dataset.opportunityProperty);
-        selectedPropertyId = property.id; selectedId = property.location_id;
-        renderAll(); locationMap?.flyTo({center: [Number(property.longitude), Number(property.latitude)], zoom: 14});
+        selectOverviewResult(property.id);
       };
       row.addEventListener("click", choose);
       row.addEventListener("keydown", event => { if (event.target === row && ["Enter", " "].includes(event.key)) { event.preventDefault(); choose(); } });
@@ -1781,7 +1897,8 @@ function renderRanking() {
 
 function revealSelectedRanking() {
   const table = document.querySelector("#rankingTable");
-  const row = [...table.querySelectorAll(".table-row[data-id]")].find(item => item.dataset.id === selectedId);
+  const propertyMode = mapInventory === "properties" && !isHexLayer();
+  const row = [...table.querySelectorAll(".table-row[data-id], .table-row[data-opportunity-property]")].find(item => propertyMode ? item.dataset.opportunityProperty === selectedPropertyId : item.dataset.id === selectedId);
   if (!row) return;
   const rowBounds = row.getBoundingClientRect();
   const tableBounds = table.getBoundingClientRect();
@@ -1823,6 +1940,7 @@ function locationComparisonMarkup(location) {
 function renderMarketProfile() {
   const location = selectedLocation(), profile = location.market_profile || {};
   const factors = [...location.score_components].filter(row => row.coverage > 0 && row.score != null).sort((a,b) => b.score - a.score);
+  const modelRanking = Boolean(location.ranking_components);
   const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId && row.location_id === location.id);
   const localProperties = (dashboard.properties || []).filter(row => row.location_id === location.id && row.lead_type !== "registry_record");
   const scenarios = localProperties.filter(row => row.lead_type === "synthetic").length;
@@ -1838,7 +1956,7 @@ function renderMarketProfile() {
     </article>
     ${location.ranking_components ? `<section class="profile-section"><div class="card-heading"><h3>Two-stage model</h3><span>60% / 40%</span></div><p>${location.ranking_components.general_fit_index != null ? "Archive-persistence percentile / general location fit" : "Archive-persistence percentile / H3 cuisine gap"} · not a survival probability</p><dl>${row("Three-year archive-persistence proxy", location.survival?.status === "available" ? `${(100 * location.survival.probability).toFixed(1)}%` : "Unavailable", "Experimental archive-disappearance estimate; not verified business survival")}</dl></section>` : ""}
     ${locationComparisonMarkup(location)}
-    <section class="profile-section"><div class="section-intro"><h3>What shapes this recommendation</h3><p>Compare the strongest available screening factor with the area’s main constraint.</p></div><div class="factor-pair">${factor(factors[0],"strength")}${factor(factors.length > 1 ? factors[factors.length-1] : null,"tradeoff")}</div>
+    <section class="profile-section"><div class="section-intro"><h3>${modelRanking ? "Area context" : "What shapes this recommendation"}</h3><p>${modelRanking ? "Screening factors provide context; the two-stage model above determines the ranking." : "Compare the strongest available screening factor with the area’s main constraint."}</p></div><div class="factor-pair">${factor(factors[0],"strength")}${factor(factors.length > 1 ? factors[factors.length-1] : null,"tradeoff")}</div>
       <details class="factor-details"><summary>All scoring factors & evidence coverage</summary><div class="comparison-scroll"><table class="intelligence-table"><thead><tr><th>Factor</th><th>Relative score</th><th>Coverage</th></tr></thead><tbody>${location.score_components.map(item => `<tr><th scope="row">${escapeHtml(item.label)}<small>${escapeHtml(item.description || "")}</small></th><td>${item.coverage > 0 ? score(item.score) : "Unavailable"}</td><td>${item.coverage}%</td></tr>`).join("")}</tbody></table></div></details>
     </section>
     <section class="profile-section"><div class="section-intro"><h3>Market intelligence</h3><p>Source observations and area context. Open a section for deeper exploration.</p></div>
@@ -2124,7 +2242,7 @@ function renderLease() {
     mapInventory = "properties"; document.querySelector("#mapInventorySelect").value = mapInventory;
     if (isHexLayer()) setActiveLayer("opportunity");
     renderAll(); selectView("discover");
-    locationMap?.flyTo({center: [Number(property.longitude), Number(property.latitude)], zoom: 15});
+    focusPropertyOnMap(property);
   }));
   bindPropertyFilters();
   renderPropertyShortlist();
@@ -2533,6 +2651,8 @@ function renderConceptChrome() {
     ? (document.querySelector("#briefCustomCuisine").value.trim() || "Other Cuisine") : cuisineLabel();
   document.querySelector("#activePrice").textContent = state.priceMode === "tier" ? `${state.priceTier} Price Range` : `$${state.averageCheck} Per Guest`;
   document.querySelector("#activeArea").textContent = state.preferredArea || "Anywhere In NYC";
+  document.querySelector("#activeBudget").textContent = state.dealType === "purchase" ? `${fmtPrice(state.purchaseBudget)} purchase budget` : state.dealType === "either" ? `${fmtMoney(state.rentCap)}/month · ${fmtPrice(state.purchaseBudget)} purchase` : `${fmtMoney(state.rentCap)}/month budget`;
+  installBoroughHighlight();
 }
 
 document.querySelectorAll(".feature-tab").forEach((button) => {
@@ -2659,6 +2779,11 @@ document.querySelectorAll(".mini-tab").forEach((button) => {
 });
 
 function syncBriefControls() {
+  document.querySelector("#conceptInput").value = conceptName();
+  document.querySelector("#profileSelect").value = state.profile;
+  document.querySelector("#dealSelect").value = state.dealType;
+  document.querySelector("#rentRange").value = String(Math.round(state.rentCap / 1000));
+  document.querySelector("#rentLabel").textContent = fmtMoney(state.rentCap);
   document.querySelector("#briefCuisine").value = state.cuisine;
   document.querySelector("#briefAverageCheck").value = state.averageCheck;
   document.querySelector("#briefPriceTier").value = state.priceTier;
@@ -2668,16 +2793,11 @@ function syncBriefControls() {
   document.querySelector("#briefServiceStyle").value = state.serviceStyle;
   document.querySelector("#briefAudience").value = state.audience;
   document.querySelector("#briefDaypart").value = state.daypart;
-  document.querySelector("#conceptInput").value = conceptName();
   document.querySelector("#briefConceptName").value = conceptName();
-  document.querySelector("#profileSelect").value = state.profile;
   document.querySelector("#briefProfile").value = state.profile;
-  document.querySelector("#dealSelect").value = state.dealType;
   document.querySelector("#briefDeal").value = state.dealType;
   document.querySelector("#briefBudget").value = String(state.rentCap);
   document.querySelector("#briefArea").value = state.preferredArea;
-  document.querySelector("#rentRange").value = String(Math.round(state.rentCap / 1000));
-  document.querySelector("#rentLabel").textContent = `$${Math.round(state.rentCap / 1000)}k`;
   document.querySelector("#financeFixedCosts").value = state.otherFixedCosts;
   document.querySelector("#financeVariableCosts").value = state.variableCostPct;
   document.querySelector("#financeOperatingDays").value = state.operatingDays;
@@ -2699,9 +2819,17 @@ function openBrief() {
 
 function applyBrief() { submitEntryBrief(); }
 
-document.querySelector("#dealSelect").addEventListener("change", (event) => {
+document.querySelector("#dealSelect").addEventListener("change", event => {
   state.dealType = event.target.value;
   syncBriefControls();
+  persistBrief();
+  loadDashboard();
+});
+
+document.querySelector("#rentRange").addEventListener("input", event => {
+  state.rentCap = Number(event.target.value) * 1000;
+  syncBriefControls();
+  persistBrief();
   loadDashboard();
 });
 
@@ -2722,7 +2850,7 @@ document.querySelectorAll("[data-price-mode]").forEach(button => button.addEvent
 
 document.querySelectorAll("[data-theme-choice]").forEach(button => button.addEventListener("click", () => setTheme(button.dataset.themeChoice)));
 
-document.querySelectorAll("#conceptInput, #searchInput").forEach(input => {
+document.querySelectorAll("#searchInput").forEach(input => {
   input.addEventListener("input", () => renderConceptSuggestions(input));
   input.addEventListener("focus", () => renderConceptSuggestions(input));
   input.addEventListener("keydown", event => {
@@ -2747,7 +2875,7 @@ document.querySelectorAll("#conceptInput, #searchInput").forEach(input => {
       if (input.value !== query || !query.trim()) return;
       if (input.id === "briefConceptName" && !document.querySelector("#briefOverlay").classList.contains("is-open")) return;
       if (input.id === "searchInput") return;
-      const suggestion = conceptSuggestionsFor(query)[0];
+      const suggestion = input.id === "searchInput" ? null : conceptSuggestionsFor(query)[0];
       if (suggestion) chooseConceptSuggestion(suggestion, input, true);
       else if (input.id === "conceptInput") {
         state.conceptName = query.trim();
@@ -2767,13 +2895,7 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && document.querySelector(".map-module.is-expanded")) toggleExpandedMap(false);
 });
 
-document.querySelector("#profileSelect").addEventListener("change", (event) => {
-  state.profile = event.target.value;
-  state.serviceStyle = defaultServiceStyle(state.profile);
-  selectedId = null;
-  syncBriefControls();
-  loadDashboard();
-});
+
 
 document.querySelector("#briefProfile").addEventListener("change", (event) => {
   document.querySelector("#briefServiceStyle").value = defaultServiceStyle(event.target.value);
@@ -2781,12 +2903,7 @@ document.querySelector("#briefProfile").addEventListener("change", (event) => {
 
 document.querySelector("#briefCuisine").addEventListener("change", event => updateConceptImage(event.target.value));
 
-document.querySelector("#rentRange").addEventListener("input", (event) => {
-  const value = Number(event.target.value);
-  state.rentCap = value * 1000;
-  syncBriefControls();
-  loadDashboard();
-});
+
 
 document.querySelector("#briefForm").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -2805,9 +2922,7 @@ document.querySelector("#briefSkip").addEventListener("click", () => {
   closeBrief();
 });
 
-document.querySelector("#briefEditButton").addEventListener("click", () => {
-  openBrief();
-});
+
 
 document.querySelector("#refreshButton").addEventListener("click", () => {
   loadDashboard();
@@ -2843,6 +2958,11 @@ document.querySelector("#economicsUseProperty").addEventListener("click", () => 
     calculateEconomics();
   }
 });
+document.querySelector("#highlightBoroughs").addEventListener("change", event => {
+  highlightBoroughs = event.target.checked;
+  installBoroughHighlight();
+});
+
 document.querySelector("#mapInventorySelect").addEventListener("change", event => { mapInventory = event.target.value; renderMap(); renderRanking(); renderMetrics(); });
 document.querySelector("#mapBasemapSelect").addEventListener("change", event => changeMapView(event.target.value));
 document.querySelectorAll("[data-section-view]").forEach(button => button.addEventListener("click", () => selectView(button.dataset.sectionView)));

@@ -1700,9 +1700,7 @@ def dashboard():
         return jsonify({"error": str(error)}), 400
     concept_name = (request.args.get("concept_name", "Restaurant Concept") or "Restaurant Concept").strip()[:80]
     profile = resolution["profile"]
-    borough = request.args.get("borough", "")
-    if borough not in {"", "Brooklyn", "Queens", "Manhattan", "Bronx", "Staten Island"}:
-        borough = ""
+    borough = resolution["borough"]
     from research_pipeline import requested
     research_mode = requested(app.config["SURVIVAL_CONFIG"])
     ranked_locations = tuned_locations(profile, rent_cap, borough, concept, limit=None, model_candidates=research_mode)
@@ -1909,6 +1907,17 @@ def hex_demand():
         "not_scored": ["Lease or purchase choice", "Rent and purchase budgets", "Unclassified free-text details"] +
                       (["Dietary customer demand for this identity"] if concept.dietary in {"halal", "kosher", "gluten_free"} else []),
     }})
+
+
+@app.get("/api/geography/boroughs")
+def borough_map_boundaries():
+    from map_geography import borough_boundaries
+    try:
+        path = integrated_directory() / "geography/nyc_2020_census_tracts.geojson"
+        result = borough_boundaries(str(path), (path.stat().st_mtime_ns, path.stat().st_size))
+        return jsonify(result)
+    except (OSError, ValueError):
+        return jsonify({"error": "Borough boundaries are temporarily unavailable."}), 503
 
 
 @app.get("/api/geography/nyc-boundary")

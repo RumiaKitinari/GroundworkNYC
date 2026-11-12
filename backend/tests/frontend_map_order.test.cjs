@@ -13,16 +13,19 @@ for (const style of ['streets','aerial','buildings3d']) {
     const context=vm.createContext({Date,nycBoundaryData:{},activeBasemap:style,currentTheme:'light',locationMap:{
       getStyle:()=>({layers}),isStyleLoaded:()=>true,getSource:()=>true,
       getLayer:id=>layers.find(layer=>layer.id===id),getPaintProperty:()=>opacity,setPaintProperty:(id,key,value)=>{opacity=value;},
+      removeLayer:id=>{const index=layers.findIndex(layer=>layer.id===id);if(index>=0)layers.splice(index,1);},
       moveLayer:id=>{const index=layers.findIndex(layer=>layer.id===id);layers.push(...layers.splice(index,1));moves++;},
     }});
     vm.runInContext(boundary,context);vm.runInContext('installNycBoundary()',context);
     const index=id=>layers.findIndex(layer=>layer.id===id);
     assert(index('nyc-context-mask')>index('concept-hex-fill'));
-    for (const id of ['property-clusters','property-points','property-cluster-count','property-rank-label','property-selection','property-selection-rank','restaurant-clusters','restaurant-points','restaurant-cluster-count']) assert(index(id)>index('nyc-boundary-line'),id);
+    for (const id of ['property-clusters','property-points','property-cluster-count','property-rank-label','property-selection','property-selection-rank','restaurant-clusters','restaurant-points','restaurant-cluster-count']) assert(index(id)>index('nyc-context-mask'),id);
+    assert.equal(index('nyc-boundary-line'),-1);
+    assert.equal(index('nyc-boundary-halo'),-1);
     assert(index('property-selection-rank')>index('property-selection'));
     const first=moves;vm.runInContext('installNycBoundary()',context);assert.equal(moves,first);
     layers.push({id:'late-heatmap'});vm.runInContext('installNycBoundary()',context);
     assert(index('nyc-context-mask')>index('late-heatmap'));
-    assert(index('property-clusters')>index('nyc-boundary-line'));
+    assert(index('property-clusters')>index('nyc-context-mask'));
   });
 }
