@@ -42,3 +42,13 @@ body:has(.welcome-overlay.is-open),body:has(.brief-overlay.is-open) {overflow:hi
   .brief-scroll {overflow:visible}
   .brief-actions {position:sticky;bottom:0}
 }
+
+/* Preserve onboarding visibility and sample-state affordances. */
+.brief-fields .control-field[hidden] {display:none!important}
+.brief-fields .concept-search,.brief-fields .cuisine-search {min-width:0}
+.sample-notice {display:flex;justify-content:space-between;align-items:center;gap:16px;border:1px solid var(--line);padding:12px 16px;border-radius:10px;margin-bottom:18px;font-size:13px;color:var(--muted)}
+.sample-notice[hidden] {display:none}
+.sample-notice strong {color:var(--text)}
+@media(max-width:520px) {.sample-notice {align-items:start;flex-direction:column}}
+/* Keep both footer actions equal despite global primary-action margins. */
+.brief-actions button {margin:0;align-self:stretch;min-height:44px}
