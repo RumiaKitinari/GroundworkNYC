@@ -1619,6 +1619,45 @@ def menu_suggestions_api():
                     "review_method": "No dish ratings are inferred from restaurant ratings."})
 
 
+@app.get("/api/menu/recipes")
+def menu_recipe_library():
+    from menu_data import search_recipes
+    try:
+        offset = int(request.args.get("offset", "0"))
+        if not 0 <= offset <= 100000: raise ValueError("Invalid recipe offset")
+        return jsonify(search_recipes(request.args.get("q", ""), request.args.get("section", "all"), offset))
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    except OSError:
+        return jsonify({"error": "Recipe library is not installed locally."}), 503
+
+
+@app.get("/api/menu/recipes/<recipe_id>")
+def menu_recipe_detail(recipe_id):
+    from menu_data import recipes
+    try:
+        row = recipes().get(recipe_id)
+    except (OSError, ValueError):
+        return jsonify({"error": "Recipe library is unavailable."}), 503
+    return (jsonify(row), 200) if row else (jsonify({"error": "Recipe not found."}), 404)
+
+
+@app.post("/api/menu/price-benchmarks")
+def menu_price_benchmarks():
+    from menu_data import benchmark_for
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or set(payload) != {"lines"} or not isinstance(payload["lines"], list) or len(payload["lines"]) > 30:
+        return jsonify({"error": "Supply up to 30 ingredient lines."}), 400
+    for row in payload["lines"]:
+        if not isinstance(row, dict) or not all(isinstance(row.get(key), str) and len(row[key]) <= size for key, size in (("name", 80), ("unit", 20))):
+            return jsonify({"error": "Invalid ingredient name or unit."}), 400
+    try:
+        return jsonify({"items": [{"index": i, "benchmark": benchmark_for(row["name"], row["unit"])} for i, row in enumerate(payload["lines"])],
+                        "basis": "Optional BLS U.S. retail references, not NYC supplier prices. Missing ingredients and incompatible units are not estimated."})
+    except (OSError, ValueError, KeyError):
+        return jsonify({"error": "Price benchmarks are unavailable; enter supplier prices manually."}), 503
+
+
 @lru_cache(maxsize=2)
 def supported_site_geography(path, signature):
     from shapely.geometry import shape

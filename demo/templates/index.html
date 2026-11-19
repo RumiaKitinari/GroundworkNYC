@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Groundwork | Location Intelligence</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/maplibre/maplibre-gl.css') }}" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=20261111-jas-local" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=20261111-menu-studio" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}?v=20261029-planning" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/explorers.css') }}?v=20261029" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/entry.css') }}?v=20261111-jas-local" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/product.css') }}?v=20261111-jas-local" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/entry.css') }}?v=20261111-menu-studio" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/product.css') }}?v=20261112-operating-planner" />
   </head>
   <body>
     <div class="app-frame">
@@ -144,7 +144,6 @@
         </nav>
 
         <div class="dashboard-status" id="dashboardStatus" role="status" hidden></div>
-        <div class="model-status" id="survivalModelStatus" role="status" hidden></div>
         <div id="sampleNotice" class="sample-notice" hidden><span><strong>You’re exploring a sample.</strong> General restaurant assumptions, $35 per guest. Submit your idea for a tailored search.</span><button type="button" class="quiet-action" onclick="openBrief()">Create your brief</button></div>
         <section class="metric-ribbon" id="metricRibbon" aria-label="Dashboard Metrics"></section>
 
@@ -297,12 +296,37 @@
               <details class="economics-editor" id="economicsEditor"><summary>Edit operating assumptions</summary>
               <form id="economicsLabForm" class="economics-inputs">
                 <label class="control-field"><span>Monthly Rent / Occupancy ($)</span><input name="monthly_rent" type="number" min="0" max="1000000" step="any" required /></label>
-                <label class="control-field"><span>Other Monthly Fixed Costs ($)</span><input name="monthly_fixed" type="number" min="0" max="2000000" step="any" required /></label>
+                <label class="control-field" title="Exclude rent, scheduled labor, utilities and insurance entered separately below."><span>Other Monthly Fixed Costs ($)</span><input name="monthly_fixed" type="number" min="0" max="2000000" step="any" required /></label>
                 <label class="control-field"><span>Operating Days / Month</span><input name="operating_days" type="number" min="1" max="31" step="1" required /></label>
-                <label class="control-field"><span>Spend Per Guest ($)</span><input name="price" type="number" min="1" max="1000" step="any" required /></label>
-                <label class="control-field"><span>Variable Cost Per Guest ($)</span><input name="unit_cost" type="number" min="0" max="1000" step="any" required /></label>
+                <label class="control-field" title="Exclude sales tax and tips."><span>Spend Per Guest ($)</span><input name="price" type="number" min="1" max="1000" step="any" required /></label>
+                <label class="control-field" title="Ingredients or your existing base variable-cost estimate; exclude costs entered separately below."><span>Ingredients / Base Cost Per Guest ($)</span><input name="unit_cost" type="number" min="0" max="1000" step="any" required /></label>
                 <label class="control-field"><span>Assumed guests / day</span><input name="daily_covers" type="number" min="1" max="5000" step="1" required /></label>
                 <label class="control-field"><span>Maximum guests / day</span><input name="capacity" type="number" min="1" max="5000" step="1" required /></label>
+                <details class="advanced-economics-inputs"><summary>Seating, parties & service mix</summary><div class="economics-input-grid">
+                <label class="control-field" title="Zero keeps the manual daily capacity; positive seats also apply the seating constraint."><span>Seats (0 = manual capacity)</span><input name="seats" type="number" min="0" max="1000" step="1" required /></label>
+                <label class="control-field"><span>Service Hours / Day</span><input name="service_hours" type="number" min="0.5" max="24" step="any" required /></label>
+                <label class="control-field"><span>Dining Minutes / Party</span><input name="dining_minutes" type="number" min="10" max="360" step="any" required /></label>
+                <label class="control-field"><span>Assumed Seat Utilization (%)</span><input name="occupancy_pct" type="number" min="1" max="100" step="any" required /></label>
+                <label class="control-field" title="Used to estimate checks and per-check payment fees, not exact table allocation."><span>Average Guests / Check</span><input name="party_size" type="number" min="1" max="30" step="any" required /></label>
+                <label class="control-field"><span>Dine-In Share (%)</span><input name="dine_in_pct" type="number" min="0" max="100" step="any" required /></label>
+                <label class="control-field" title="The share left after dine-in and delivery is pickup."><span>Delivery Share (%)</span><input name="delivery_pct" type="number" min="0" max="100" step="any" required /></label>
+                </div></details>
+                <details class="advanced-economics-inputs"><summary>Staffing & operating expenses</summary><div class="economics-input-grid">
+                <label class="control-field"><span>Total Staff Hours / Day</span><input name="labor_hours" type="number" min="0" max="1000" step="any" required /></label>
+                <label class="control-field"><span>Average Hourly Wage ($)</span><input name="hourly_wage" type="number" min="0" max="500" step="any" required /></label>
+                <label class="control-field"><span>Payroll Add-On (%)</span><input name="payroll_pct" type="number" min="0" max="100" step="any" required /></label>
+                <label class="control-field"><span>Monthly Utilities ($)</span><input name="utilities" type="number" min="0" max="1000000" step="any" required /></label>
+                <label class="control-field"><span>Monthly Insurance ($)</span><input name="insurance" type="number" min="0" max="1000000" step="any" required /></label>
+                <label class="control-field"><span>Other Variable Cost / Guest ($)</span><input name="other_variable" type="number" min="0" max="1000" step="any" required /></label>
+                <label class="control-field"><span>Packaging / Offsite Guest ($)</span><input name="packaging" type="number" min="0" max="100" step="any" required /></label>
+                <label class="control-field" title="Effective percentage across all sales after accounting for your expected payment mix."><span>Effective Payment Fee (%)</span><input name="card_pct" type="number" min="0" max="20" step="any" required /></label>
+                <label class="control-field"><span>Payment Fee / Check ($)</span><input name="card_fixed" type="number" min="0" max="20" step="any" required /></label>
+                <label class="control-field"><span>Delivery Commission (%)</span><input name="commission_pct" type="number" min="0" max="60" step="any" required /></label>
+                </div></details>
+                <details class="advanced-economics-inputs"><summary>Startup spending & cash reserve</summary><div class="economics-input-grid">
+                <label class="control-field"><span>Available Cash Before Startup ($)</span><input name="cash_available" type="number" min="0" max="100000000" step="any" required /></label>
+                <label class="control-field"><span>One-Time Startup Spending ($)</span><input name="startup_cost" type="number" min="0" max="100000000" step="any" required /></label>
+                </div></details>
                 <details class="advanced-economics-inputs"><summary>Price response & profit target</summary><div class="economics-input-grid">
                 <label class="control-field" title="Absolute price elasticity at the entered price and volume. This is an assumption, not fitted customer demand."><span>Assumed Price Elasticity</span><input name="elasticity" type="number" min="0.1" max="10" step="0.1" required /></label>
                 <label class="control-field" title="Additional marginal cost per guest at full capacity, such as overtime or congestion."><span>Capacity Cost Premium ($)</span><input name="congestion_cost" type="number" min="0" max="1000" step="any" required /></label>
@@ -323,21 +347,11 @@
             <div class="menu-kpis" id="menuKpis" aria-label="Menu planning summary"></div>
             <div class="menu-view-switch segmented-control" role="group" aria-label="Menu view"><button type="button" data-menu-view="plan" aria-pressed="true">Plan</button><button type="button" data-menu-view="analysis" aria-pressed="false">Analysis</button><button type="button" data-menu-view="preview" aria-pressed="false">Preview</button></div>
             <div id="menuUndoNotice" class="menu-undo-notice" role="status" hidden><span>Dish Removed</span><button type="button" id="menuUndoRemove" class="quiet-action">Undo</button></div>
-            <section id="menuPlanning" class="planning-section" aria-label="Menu Composition And Guest Basket"></section>
             <div class="menu-pricing-toolbar"><label title="Price is calculated from your ingredient cost and target percentage, rounded up to $0.50. Other operating costs are excluded.">Target Ingredient Cost <input id="menuTargetCost" type="number" min="10" max="70" step="1" value="30" aria-label="Target Ingredient Cost Percentage" required />%</label><button type="button" class="quiet-action" id="menuApplyPricing">Price Unpriced Items</button><span id="menuReviewStatus" role="status"></span></div>
             <div class="menu-workspace">
-              <section class="menu-discovery" aria-labelledby="menuIdeasHeading">
-                <div class="menu-section-head"><h3 id="menuIdeasHeading">Dish Ideas</h3><span id="menuSuggestionCount"></span></div>
-                <div class="menu-controls">
-                  <label class="menu-search"><span class="sr-only">Search Dish Ideas</span><input id="menuSearch" type="search" placeholder="Search dishes" autocomplete="off" /></label>
-                  <select id="menuSectionFilter" aria-label="Filter Dish Ideas By Section">
-                    <option value="all">All Sections</option><option>Starters</option><option>Mains</option><option>Sides</option><option>Desserts</option><option>Drinks</option>
-                  </select>
-                </div>
-                <div id="menuSuggestions" class="menu-suggestions" aria-live="polite"></div>
-              </section>
               <section class="menu-selection" aria-labelledby="menuSelectionHeading">
                 <div class="menu-section-head"><h3 id="menuSelectionHeading">Your Menu</h3><span id="menuItemCount">0 Items</span></div>
+                <div class="menu-saved-filters"><label for="menuSavedFilter">Review</label><select id="menuSavedFilter"><option value="all">All dishes</option><option value="unpriced">Needs price</option><option value="uncosted">Needs cost</option><option value="below_cost">At or below cost</option></select></div>
                 <div id="menuSaved" class="menu-saved"></div>
                 <form id="menuCustomForm" class="menu-custom-form">
                   <input id="menuCustomName" type="text" maxlength="80" placeholder="Add a custom dish" aria-label="Custom Dish Name" required />
@@ -346,7 +360,26 @@
                 </form>
                 <div class="menu-save-status" id="menuSaveStatus" role="status"></div>
               </section>
+              <section class="menu-discovery" aria-labelledby="menuIdeasHeading">
+                <div class="menu-section-head"><h3 id="menuIdeasHeading">Dish Ideas</h3><span id="menuSuggestionCount"></span></div>
+                <div class="segmented-control library-mode" role="group" aria-label="Dish idea source"><button type="button" data-library-mode="concept" aria-pressed="true">Concept ideas</button><button type="button" data-library-mode="library" aria-pressed="false">Recipe library</button></div>
+                <div id="conceptDishIdeas">
+                <div class="menu-controls">
+                  <label class="menu-search"><span class="sr-only">Search Dish Ideas</span><input id="menuSearch" type="search" placeholder="Search dishes" autocomplete="off" /></label>
+                  <select id="menuSectionFilter" aria-label="Filter Dish Ideas By Section">
+                    <option value="all">All Sections</option><option>Starters</option><option>Mains</option><option>Sides</option><option>Desserts</option><option>Drinks</option>
+                  </select>
+                </div>
+                <div id="menuSuggestions" class="menu-suggestions" aria-live="polite"></div>
+                </div>
+                <div id="recipeLibraryPane" hidden>
+                  <p class="recipe-library-basis">Wikibooks recipes · Not filtered by cuisine or dietary needs</p>
+                  <div class="menu-controls"><label class="menu-search"><span class="sr-only">Search recipe library</span><input id="recipeLibrarySearch" type="search" maxlength="80" placeholder="Dish or ingredient" /></label><select id="recipeLibrarySection" aria-label="Recipe section"><option value="all">All sections</option><option>Starters</option><option>Mains</option><option>Sides</option><option>Desserts</option><option>Drinks</option></select></div>
+                  <p id="recipeLibraryStatus" role="status"></p><div id="recipeLibraryResults"></div><button type="button" id="recipeLibraryMore" class="quiet-action" hidden>More recipes</button>
+                </div>
+              </section>
             </div>
+            <section id="menuPlanning" class="planning-section" aria-label="Menu Composition And Guest Basket"></section>
             <div id="menuPreview" class="menu-preview" hidden></div>
             <section id="menuAnalysis" class="planning-section" hidden aria-label="Menu Cost Analysis"></section>
           </div>
@@ -562,11 +595,13 @@
     <script>window.GROUNDWORK_MENU_OWNER = {{ (email or 'guest')|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }};</script>
     <script src="{{ url_for('static', filename='vendor/maplibre/maplibre-gl.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/explorers.js') }}?v=20261111-jas-local"></script>
-    <script src="{{ url_for('static', filename='js/planning.js') }}?v=20261028"></script>
-    <script src="{{ url_for('static', filename='js/menu_lab.js') }}?v=20261029"></script>
+    <script src="{{ url_for('static', filename='js/explorers.js') }}?v=20261111-menu-studio"></script>
+    <script src="{{ url_for('static', filename='js/planning.js') }}?v=20261112-operating-planner"></script>
+    <script src="{{ url_for('static', filename='js/operating_details.js') }}?v=20261112-operating-planner"></script>
+    <script src="{{ url_for('static', filename='js/menu_library.js') }}?v=20261111-recipe-library"></script>
+    <script src="{{ url_for('static', filename='js/menu_lab.js') }}?v=20261111-recipe-library"></script>
     <script src="{{ url_for('static', filename='js/business_workspace.js') }}?v=20261029"></script>
-    <script src="{{ url_for('static', filename='js/entry.js') }}?v=20261111-jas-local"></script>
-    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=20261111-jas-local"></script>
+    <script src="{{ url_for('static', filename='js/entry.js') }}?v=20261111-menu-studio"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=20261112-operating-planner"></script>
   </body>
 </html>

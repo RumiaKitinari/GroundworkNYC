@@ -32,3 +32,21 @@ test('cash CSV preserves numeric losses and escapes formula-like scenario names'
   assert.equal(vm.runInContext('businessCsvCell("=HYPERLINK(1)")',context),'"\'=HYPERLINK(1)"');
   assert.equal(vm.runInContext('businessCsvCell(null)',context),'""');
 });
+
+test('review filters distinguish missing costs from explicit zero and preserve losses', () => {
+  const ctx=environment();
+  ctx.items=[{price:'',cost:''},{price:12,cost:''},{price:12,cost:0},{price:12,cost:15},{price:12,cost:12}];
+  assert.equal(vm.runInContext('items.filter(x=>menuMatchesReview(x,"unpriced")).length',ctx),1);
+  assert.equal(vm.runInContext('items.filter(x=>menuMatchesReview(x,"uncosted")).length',ctx),2);
+  assert.equal(vm.runInContext('items.filter(x=>menuMatchesReview(x,"below_cost")).length',ctx),2);
+  assert.equal(vm.runInContext('items.filter(x=>menuMatchesReview(x,"all")).length',ctx),5);
+});
+
+test('dish feedback reports missing observations and negative ingredient contribution honestly', () => {
+  const ctx=environment();ctx.money=x=>'$'+Number(x).toFixed(2);
+  assert.equal(vm.runInContext('menuDishFeedback({price:12,cost:""}).difference',ctx),'Unavailable');
+  assert.equal(vm.runInContext('menuDishFeedback({price:12,cost:0}).difference',ctx),'$12.00');
+  assert.equal(vm.runInContext('menuDishFeedback({price:12,cost:15}).warning',ctx),true);
+  assert.equal(vm.runInContext('menuDishFeedback({price:12,cost:15}).difference',ctx),'$-3.00');
+  assert.equal(vm.runInContext('menuDishFeedback({price:12,cost:3}).status',ctx),'25.0% ingredient cost');
+});

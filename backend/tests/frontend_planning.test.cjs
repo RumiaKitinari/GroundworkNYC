@@ -43,3 +43,26 @@ test('a guest basket requires every selected dish to be priced and costed separa
   context.savedMenu[1].price='5';result=vm.runInContext('basketSummary(plan)',context);
   assert.equal(result.priced,true);assert.equal(result.price,30);assert.equal(result.costed,false);
 });
+
+test('shared dish portions contribute fractional spend and ingredient cost', () => {
+  const context=environment();context.syncSavedMenu=()=>{};
+  context.savedMenu=[{id:'main',price:20,cost:6},{id:'shared',price:20,cost:4}];
+  context.plan={basket:{main:1,shared:.25}};
+  const result=vm.runInContext('basketSummary(plan)',context);
+  assert.equal(result.price,25);assert.equal(result.cost,7);
+  assert.equal(result.quantity,1.25);assert.equal(result.costed,true);
+});
+
+test('menu transfer copies known ingredient costs without replacing staffing inputs', () => {
+  const context=environment();
+  const form={elements:{price:{value:'35'},unit_cost:{value:'12'},labor_hours:{value:'30'}}};
+  const status={};context.document={querySelector:selector=>selector==='#economicsLabForm'?form:status};
+  context.basketSummary=()=>({priced:true,costed:true,price:25,cost:7});
+  context.selectView=()=>{};context.prepareEconomicsLab=()=>{};context.calculateEconomics=()=>{};
+  vm.runInContext('useMenuBasket()',context);
+  assert.equal(form.elements.price.value,'25.00');assert.equal(form.elements.unit_cost.value,'7.00');
+  assert.equal(form.elements.labor_hours.value,'30');
+  context.basketSummary=()=>({priced:true,costed:false,price:30,cost:0});
+  vm.runInContext('useMenuBasket()',context);
+  assert.equal(form.elements.price.value,'30.00');assert.equal(form.elements.unit_cost.value,'7.00');
+});

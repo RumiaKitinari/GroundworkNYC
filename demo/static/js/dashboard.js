@@ -989,7 +989,7 @@ function renderMetrics() {
   const properties = dashboard.properties || [];
   const metrics = [
     ["Eligible areas", displayNumber(dashboard.comparison?.eligible_count ?? dashboard.locations.length), state.preferredArea || "All NYC · active concept"],
-    ["Sourced property leads", properties.filter(row => row.lead_type === "listing").length, "Source-reported · verify availability"],
+    ...(properties.some(row => row.lead_type === "listing") ? [["Sourced property leads", properties.filter(row => row.lead_type === "listing").length, "Source-reported · verify availability"]] : []),
     ["Synthetic scenarios", properties.filter(row => row.lead_type === "synthetic").length, "Modeled spaces · not available listings"],
   ];
 
@@ -2423,7 +2423,7 @@ function renderMenuSuggestions() {
   document.querySelector("#menuSuggestionCount").textContent = `${items.length} Ideas`;
   if (!items.length) {
     const message = menuCatalog.status === "unavailable" || menuCatalog.status === "error" ? menuCatalog.message : "No Matching Dishes";
-    container.innerHTML = `<div class="menu-empty">${escapeHtml(message)}</div>`;
+    container.innerHTML = `<div class="menu-empty">${escapeHtml(message)}${menuCatalog.status === "error" ? '<button type="button" class="quiet-action" data-menu-retry>Retry</button>' : ""}</div>`;
     return;
   }
   container.innerHTML = items.map(item => {
@@ -2431,9 +2431,26 @@ function renderMenuSuggestions() {
     const review = item.review_signal;
     return `<div class="menu-idea">
       <div><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.section)}${review ? ` · ${review.mention_count} Attributed Review Mentions` : ""}</span></div>
-      <button type="button" class="menu-add" data-menu-add="${escapeHtml(item.id)}" ${added ? "disabled" : ""} aria-label="${added ? "Added" : "Add"} ${escapeHtml(item.name)} To Menu">${added ? "Added" : "+ Add"}</button>
+      <button type="button" class="menu-add" data-menu-add="${escapeHtml(item.id)}" ${added || savedMenu.length >= 100 ? "disabled" : ""} aria-label="${added ? "Added" : "Add"} ${escapeHtml(item.name)} To Menu">${added ? "Added" : "+ Add"}</button>
     </div>`;
   }).join("");
+}
+
+function renderMenuSummary() {
+  const priced = savedMenu.filter(item => Number(item.price) > 0);
+  const costed = priced.filter(item => menuReviewState(item).costed);
+  const averagePrice = priced.length ? priced.reduce((sum, item) => sum + Number(item.price), 0) / priced.length : null;
+  const averageMargin = costed.length ? costed.reduce((sum, item) => sum + (Number(item.price) - Number(item.cost)) / Number(item.price), 0) / costed.length : null;
+  document.querySelector("#menuKpis").innerHTML = [
+    ["Dishes", String(savedMenu.length)],
+    ["Average Price", averagePrice == null ? "—" : money(averagePrice)],
+    ["Priced & costed", `${costed.length} / ${savedMenu.length}`],
+    ["Avg. ingredient margin", averageMargin == null ? "—" : `${Math.round(averageMargin * 100)}%`],
+  ].map(([name, value]) => `<div class="menu-kpi"${name === "Avg. ingredient margin" ? ' title="Unweighted average across priced and costed dishes; excludes labor, rent and other operating costs."' : ""}><span>${name}</span><strong>${value}</strong></div>`).join("");
+  const unpriced = savedMenu.filter(item => !(Number(item.price) > 0)).length;
+  const underCost = costed.filter(item => Number(item.cost) >= Number(item.price)).length;
+  document.querySelector("#menuReviewStatus").textContent = underCost ? `${underCost} Items At Or Below Ingredient Cost` : unpriced ? `${unpriced} Items Need Prices` : savedMenu.length ? "All Items Priced" : "";
+  document.querySelector("#menuApplyPricing").disabled = !savedMenu.some(item => !(Number(item.price) > 0) && Number(item.cost) > 0);
 }
 
 function renderMenu() {
@@ -2445,43 +2462,52 @@ function renderMenu() {
   document.querySelector("#menuItemCount").textContent = `${savedMenu.length} ${savedMenu.length === 1 ? "Item" : "Items"}`;
   document.querySelector("#menuExport").disabled = !savedMenu.length;
   document.querySelector("#menuPrint").disabled = !savedMenu.length;
-  const priced = savedMenu.filter(item => Number(item.price) > 0);
-  const costed = priced.filter(item => item.cost !== "" && item.cost != null && Number(item.cost) >= 0);
-  const averagePrice = priced.length ? priced.reduce((sum, item) => sum + Number(item.price), 0) / priced.length : null;
-  const averageMargin = costed.length ? costed.reduce((sum, item) => sum + (Number(item.price) - Number(item.cost)) / Number(item.price), 0) / costed.length : null;
-  document.querySelector("#menuKpis").innerHTML = [
-    ["Dishes", String(savedMenu.length)],
-    ["Average Price", averagePrice == null ? "—" : money(averagePrice)],
-    ["Costed Items", `${costed.length} / ${savedMenu.length}`],
-    ["Ingredient Margin", averageMargin == null ? "—" : `${Math.round(averageMargin * 100)}%`],
-  ].map(([name, value]) => `<div class="menu-kpi"><span>${name}</span><strong>${value}</strong></div>`).join("");
-  const unpriced = savedMenu.filter(item => !(Number(item.price) > 0)).length;
-  const underCost = costed.filter(item => Number(item.cost) >= Number(item.price)).length;
-  document.querySelector("#menuReviewStatus").textContent = underCost ? `${underCost} Items At Or Below Ingredient Cost` : unpriced ? `${unpriced} Items Need Prices` : savedMenu.length ? "All Items Priced" : "";
-  document.querySelector("#menuApplyPricing").disabled = !savedMenu.some(item => !(Number(item.price) > 0) && Number(item.cost) > 0);
+  renderMenuSummary();
   document.querySelector(".menu-workspace").hidden = menuView !== "plan";
   document.querySelector("#menuPreview").hidden = menuView !== "preview";
   document.querySelectorAll("[data-menu-view]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.menuView === menuView)));
   renderMenuSuggestions();
   const groups = menuSections.map(section => [section, savedMenu.filter(item => item.section === section)]).filter(([, items]) => items.length);
-  document.querySelector("#menuSaved").innerHTML = groups.length ? groups.map(([section, items]) => `
-    <div class="menu-saved-section"><h4>${section}</h4>${items.map(item => `<div class="menu-saved-item" data-menu-id="${escapeHtml(item.id)}">
-      <label class="menu-item-name"><span class="sr-only">Dish Name</span><input data-menu-name maxlength="80" value="${escapeHtml(item.name)}" aria-label="Dish Name" /></label>
-      <select data-menu-section aria-label="Section For ${escapeHtml(item.name)}">${menuSections.map(option => `<option${option === section ? " selected" : ""}>${option}</option>`).join("")}</select>
-      <label class="menu-price"><small>Menu Price</small><span>$</span><input type="number" data-menu-price min="0" max="1000" step="0.01" value="${escapeHtml(item.price ?? "")}" placeholder="0.00" aria-label="Planned Price For ${escapeHtml(item.name)}" /></label>
-      <label class="menu-price"><small>Ingredient Cost</small><span>$</span><input type="number" data-menu-cost min="0" max="1000" step="0.01" value="${escapeHtml(item.cost ?? "")}" placeholder="0.00" aria-label="Ingredient Cost Per Portion For ${escapeHtml(item.name)}" /></label>
-      <span class="menu-margin" title="Menu price minus ingredient cost; excludes labor, rent and other expenses">${Number(item.price) > 0 && item.cost !== "" && item.cost != null ? `${money(Number(item.price) - Number(item.cost))} / Portion` : "—"}</span>
-      <div class="menu-item-tools"><button type="button" data-recipe-edit="${escapeHtml(item.id)}" class="quiet-action">Recipe Cost</button><button type="button" data-menu-duplicate="${escapeHtml(item.id)}" class="quiet-action">Duplicate</button></div>
-      <div class="menu-order"><button type="button" data-menu-move="up" aria-label="Move ${escapeHtml(item.name)} Up" title="Move Up">↑</button><button type="button" data-menu-move="down" aria-label="Move ${escapeHtml(item.name)} Down" title="Move Down">↓</button></div>
-      <button type="button" class="menu-remove" data-menu-remove title="Remove ${escapeHtml(item.name)}" aria-label="Remove ${escapeHtml(item.name)}">×</button>
-      <input class="menu-note" type="text" data-menu-note maxlength="200" value="${escapeHtml(item.note || "")}" placeholder="Description shown on menu" aria-label="Description For ${escapeHtml(item.name)}" />
-    </div>`).join("")}</div>`).join("") : '<div class="menu-empty">No Dishes Added Yet.</div>';
-  document.querySelector("#menuPreview").innerHTML = `<div class="menu-preview-head"><span>Groundwork Menu</span><h3>${escapeHtml(conceptName())}</h3><p>${escapeHtml(label)}</p></div>${groups.length ? groups.map(([section, items]) => `<section><h4>${section}</h4>${items.map(item => `<div class="menu-preview-item"><div><strong>${escapeHtml(item.name)}</strong>${item.note ? `<p>${escapeHtml(item.note)}</p>` : ""}</div><span>${Number(item.price) > 0 ? money(Number(item.price)) : ""}</span></div>`).join("")}</section>`).join("") : '<div class="menu-empty">Add dishes to preview your menu.</div>'}`;
+  const menuPlan = currentPlan();
+  document.querySelector("#menuSavedFilter").value = savedMenuFilter;
+  const visibleGroups = menuSections.map(section => [section, savedMenu.filter(item => item.section === section && menuMatchesReview(item, savedMenuFilter))]).filter(([,items])=>items.length);
+  document.querySelector("#menuSaved").innerHTML = visibleGroups.length ? visibleGroups.map(([section, items]) => `
+    <div class="menu-saved-section"><h4>${section} <span>${items.length}</span></h4>${items.map((item,index) => {
+      const feedback = menuDishFeedback(item);
+      const target = targetMenuPrice(item.cost, document.querySelector("#menuTargetCost").value);
+      const fullSection = savedMenu.filter(row=>row.section===section);
+      const position = fullSection.findIndex(row=>row.id===item.id);
+      return `<article class="menu-saved-item" data-menu-id="${escapeHtml(item.id)}">
+        <div class="menu-dish-main"><label class="menu-item-name"><span class="sr-only">Dish name</span><input data-menu-name maxlength="80" value="${escapeHtml(item.name)}" aria-label="Dish name" /></label>
+          <div class="menu-order"><button type="button" data-menu-move="up" ${position===0?"disabled":""} aria-label="Move ${escapeHtml(item.name)} up" title="Move up">↑</button><button type="button" data-menu-move="down" ${position===fullSection.length-1?"disabled":""} aria-label="Move ${escapeHtml(item.name)} down" title="Move down">↓</button></div>
+          <button type="button" class="menu-remove" data-menu-remove title="Remove dish" aria-label="Remove ${escapeHtml(item.name)}">×</button></div>
+        <div class="menu-dish-pricing">
+          <label class="menu-price"><small>Price / portion</small><span>$</span><input type="number" data-menu-price min="0" max="1000" step="0.01" value="${escapeHtml(item.price ?? "")}" placeholder="Not set" aria-label="Planned price for ${escapeHtml(item.name)}" /></label>
+          <label class="menu-price"><small>Ingredients / portion</small><span>$</span><input type="number" data-menu-cost min="0" max="1000" step="0.01" value="${escapeHtml(item.cost ?? "")}" placeholder="Not set" aria-label="Ingredient cost per portion for ${escapeHtml(item.name)}" /></label>
+          <div class="menu-dish-contribution${feedback.warning?" is-warning":""}" title="Price minus ingredients; excludes other operating costs"><small>Price less ingredients</small><strong data-menu-difference>${feedback.difference}</strong><small data-menu-cost-status role="status">${feedback.status}</small></div>
+        </div>
+        <div class="menu-dish-bottom"><details data-menu-details ${expandedMenuDishes.has(item.id)?"open":""}><summary>Dish details</summary><div class="menu-dish-details">
+          <label>Section<select data-menu-section aria-label="Section for ${escapeHtml(item.name)}">${menuSections.map(option=>`<option${option===section?" selected":""}>${option}</option>`).join("")}</select></label>
+          <label>Description<input class="menu-note" type="text" data-menu-note maxlength="200" value="${escapeHtml(item.note || "")}" placeholder="Optional" aria-label="Description for ${escapeHtml(item.name)}" /></label>
+          <div class="menu-item-tools"><button type="button" data-recipe-edit="${escapeHtml(item.id)}" class="quiet-action">Recipe cost</button><button type="button" data-menu-duplicate="${escapeHtml(item.id)}" class="quiet-action">Duplicate dish</button></div>${menuPlan.menu_details[item.id]?.recipe_source ? `<p class="recipe-credit">${recipeCredit(menuPlan.menu_details[item.id].recipe_source)}</p>` : ""}
+        </div></details><button type="button" class="menu-target-price quiet-action" data-menu-target-price="${target??""}" ${target==null?"disabled":""} title="Apply a price from the target ingredient percentage, rounded up to $0.50">${target==null?"No suggestion":`Use ${money(target)}`}</button></div>
+      </article>`;
+    }).join("")}</div>`).join("") : `<div class="menu-empty">${savedMenu.length?"No dishes need this review.":"No dishes yet"}</div>`;
+  document.querySelector("#menuPreview").innerHTML = `<div class="menu-preview-head"><span>Groundwork Menu</span><h3>${escapeHtml(conceptName())}</h3><p>${escapeHtml(label)}</p></div>${groups.length ? groups.map(([section, items]) => `<section><h4>${section}</h4>${items.map(item => `<div class="menu-preview-item"><div><strong>${escapeHtml(item.name)}</strong>${item.note ? `<p>${escapeHtml(item.note)}</p>` : ""}${menuPlan.menu_details[item.id]?.recipe_source ? `<p class="recipe-credit">${recipeCredit(menuPlan.menu_details[item.id].recipe_source)}</p>` : ""}</div><span>${Number(item.price) > 0 ? money(Number(item.price)) : ""}</span></div>`).join("")}</section>`).join("") : '<div class="menu-empty">Add dishes to preview your menu.</div>'}`;
   renderMenuPlanning();
   renderAdvancedMenu();
 }
 
 function money(value) { return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(value)); }
+
+const operatingDefaults = {seats:0,service_hours:8,dining_minutes:75,occupancy_pct:80,party_size:2,
+  dine_in_pct:100,delivery_pct:0,commission_pct:0,packaging:0,other_variable:0,card_pct:0,card_fixed:0,
+  labor_hours:0,hourly_wage:0,payroll_pct:0,utilities:0,insurance:0,startup_cost:0,cash_available:0};
+
+function fillEconomicsInputs(values) {
+  const form=document.querySelector("#economicsLabForm");
+  Object.entries({...operatingDefaults,...values}).forEach(([name,value])=>{const field=form.elements.namedItem(name);if(field)field.value=value;});
+}
 
 function prepareEconomicsLab() {
   if (!dashboard || activeView !== "finance") return;
@@ -2491,14 +2517,13 @@ function prepareEconomicsLab() {
   if (economicsContext === key) return;
   economicsContext = key;
   const defaults = {monthly_rent: state.dealType === "purchase" ? 0 : state.rentCap,
-    monthly_fixed: Number(state.otherFixedCosts) || 12000, operating_days: Number(state.operatingDays) || 26,
+    monthly_fixed: state.otherFixedCosts!=="" && state.otherFixedCosts!=null && Number.isFinite(Number(state.otherFixedCosts)) ? Number(state.otherFixedCosts) : 12000, operating_days: Number(state.operatingDays) || 26,
     price: dashboard.meta.concept.average_check, unit_cost: +(dashboard.meta.concept.average_check * .35).toFixed(2),
     daily_covers:100,capacity:200,elasticity:1.5,congestion_cost:5,profit_target:500};
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(key) || "null"); } catch { /* Use the labeled illustrative defaults. */ }
   saved = currentPlan().draft && Object.keys(currentPlan().draft).length ? currentPlan().draft : saved;
-  const form = document.querySelector("#economicsLabForm");
-  Object.entries(defaults).forEach(([name,value]) => { form.elements.namedItem(name).value = saved?.[name] ?? value; });
+  fillEconomicsInputs({...defaults,...saved});
   calculateEconomics();
 }
 
@@ -2521,6 +2546,7 @@ async function calculateEconomics() {
     } catch { /* Calculation does not require browser storage. */ }
     status.textContent = ""; status.hidden = true;
     renderEconomicsCharts(result);
+    document.querySelector("#economicsResults").classList.remove("is-stale");
     renderScenarioLibrary();
   } catch (error) {
     if (request !== economicsRequestId) return;
@@ -2552,6 +2578,7 @@ function renderEconomicsCharts(result) {
       <div class="economics-optimum"><div><span>Conditional optimum · spend</span><strong>${dollars(best.price)}</strong></div><div><span>Conditional optimum · guests</span><strong>${Math.round(best.covers)} / day</strong></div><div><span>Conditional optimum · profit</span><strong>${dollars(best.daily_profit)} / day</strong></div><div><span>Capacity constraint</span><strong>${best.capacity_binding ? "Binding" : "Not binding"}</strong></div></div><p class="muted">Mathematical results depend on the entered elasticity and cost assumptions; no demand curve is fitted to observed customers.</p>
       <p>Profit target: ${result.target_profit_covers == null ? "Not feasible within capacity" : `${result.target_profit_covers} guests / day`} at ${dollars(result.inputs.profit_target)} per day.</p>
     </details>
+    ${renderOperatingDetails(result)}
     <details class="economics-assumptions"><summary>Calculation notes & limitations</summary><ul>${result.assumptions.map(value=>`<li>${escapeHtml(value)}</li>`).join("")}</ul><p>At an interior optimum, marginal revenue equals marginal cost. Capacity and zero-volume boundaries are included.</p></details>`;
   document.querySelector("#editEconomicsInputs").addEventListener("click", () => {
     const editor = document.querySelector("#economicsEditor"); editor.open = true; editor.scrollIntoView({block:"start",behavior:"smooth"});
@@ -2581,10 +2608,13 @@ function renderEconomicsCharts(result) {
 function exportMenu() {
   if (!savedMenu.length) return;
   const quote = value => `"${String(value ?? "").replace(/^[=+@\-\t\r]/, "'$&").replaceAll('"', '""')}"`;
-  const rows = [["section", "dish", "planned_price_usd", "ingredient_cost_usd", "item_margin_percent", "description", "source"],
+  const details = currentPlan().menu_details;
+  const rows = [["section", "dish", "planned_price_usd", "ingredient_cost_usd", "item_margin_percent", "description", "source", "recipe_source_url", "recipe_license", "ingredient_price_references"],
     ...savedMenu.map(item => [item.section, item.name, item.price || "", item.cost ?? "",
       Number(item.price) > 0 && item.cost !== "" && item.cost != null ? Math.round((Number(item.price) - Number(item.cost)) / Number(item.price) * 100) : "",
-      item.note || "", item.custom ? "custom" : "editorial_catalog"])];
+      item.note || "", details[item.id]?.recipe_source ? "Wikibooks contributors; adapted" : item.custom ? "custom" : "editorial_catalog",
+      details[item.id]?.recipe_source?.url || "", details[item.id]?.recipe_source ? "CC BY-SA 4.0; https://creativecommons.org/licenses/by-sa/4.0/" : "",
+      JSON.stringify(details[item.id]?.price_sources || {})])];
   const csv = rows.map(row => row.map(quote).join(",")).join("\r\n") + "\r\n";
   const url = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
   const link = document.createElement("a");
@@ -2611,12 +2641,6 @@ function renderAll() {
   const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
   if (property && property.location_id !== selectedId) selectedPropertyId = null;
   rememberPropertySelection();
-  const modelStatus = document.querySelector("#survivalModelStatus");
-  if (modelStatus) {
-    const model = dashboard.survival_model;
-    modelStatus.hidden = !model || !model.ranking_mode.startsWith("survival_");
-    modelStatus.textContent = model ? (model.source_type === "audited_archive_proxy_aft" ? "Experimental Archive Proxy And Cuisine Gap" : model.ranking_mode === "survival_general_fit" ? "Experimental Survival And General Location Fit" : "Experimental Survival And Cuisine Supply") : "";
-  }
   renderConceptChrome();
   renderLocationSelect();
   renderMetrics();
@@ -2691,6 +2715,7 @@ document.querySelectorAll("[data-menu-view]").forEach(button => button.addEventL
   renderMenu();
 }));
 document.querySelector("#menuSuggestions").addEventListener("click", event => {
+  if (event.target.closest("[data-menu-retry]")) { loadMenuSuggestions(); return; }
   const button = event.target.closest("[data-menu-add]");
   if (!button || !menuCatalog) return;
   const item = menuCatalog.items.find(candidate => candidate.id === button.dataset.menuAdd);
@@ -2755,7 +2780,11 @@ document.querySelector("#menuSaved").addEventListener("change", event => {
   } else if (event.target.matches("[data-menu-note]")) item.note = event.target.value.trim().slice(0, 200);
   else if (event.target.matches("[data-menu-section]")) item.section = event.target.value;
   persistMenu();
-  renderMenu();
+  if (event.target.matches("[data-menu-price], [data-menu-cost]")) {
+    updateDishFeedback(event.target.closest("[data-menu-id]"));
+    renderMenuSummary();
+    renderMenuPlanning();
+  } else renderMenu();
 });
 
 document.querySelector("#locationSelect").addEventListener("change", event => {
@@ -3022,6 +3051,7 @@ loadConceptImages();
 initializeWorkspace();
 initializePlanningControls();
 initializeMenuLab();
+initializeMenuLibrary();
 initializeBusinessWorkspace();
 setActiveLayer(activeLayer);
 

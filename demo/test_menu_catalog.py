@@ -11,10 +11,23 @@ from scoring import CUISINES
 class MenuCatalogTests(unittest.TestCase):
     def test_catalog_has_unique_supported_ids(self):
         items = catalog()
-        self.assertGreaterEqual(len(items), 175)
+        self.assertGreaterEqual(len(items), 375)
         self.assertEqual(len(items), len({item["id"] for item in items}))
         self.assertTrue({item["cuisine"] for item in items} <= set(CUISINES))
         self.assertTrue(all(item["formats"] and set(item["formats"]) <= {"all", "sit_down", "quick", "bar", "premium", "cafe"} for item in items))
+
+    def test_expanded_catalog_has_breadth_without_price_claims(self):
+        items = catalog()
+        cuisines = {item["cuisine"] for item in items}
+        self.assertTrue(all(sum(item["cuisine"] == cuisine for item in items) >= 9 for cuisine in cuisines))
+        general = suggestions("any", "restaurant")["items"]
+        self.assertGreaterEqual(len(general), 30)
+        self.assertEqual({item["section"] for item in general}, {"Starters", "Mains", "Sides", "Desserts", "Drinks"})
+        for cuisine in cuisines:
+            for item in suggestions(cuisine, "restaurant")["items"]:
+                self.assertEqual(item["source"], "Editorial menu catalog")
+                self.assertNotIn("price", item)
+                self.assertNotIn("cost", item)
 
     def test_known_cuisine_format_and_plant_based_candidates(self):
         regular = suggestions("mexican", "restaurant")

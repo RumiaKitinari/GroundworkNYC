@@ -182,3 +182,197 @@ desserts,Fruit Sorbet,Desserts,cafe;sit_down,yes
 desserts,Ice Cream Sundae,Desserts,cafe;sit_down,no
 desserts,Brownie,Desserts,cafe;quick,no
 desserts,Cheesecake,Desserts,cafe;sit_down,no
+any,Crispy Chickpea Salad,Starters,all,yes
+any,Roasted Carrot Soup,Starters,all,yes
+any,Seasonal Slaw,Sides,all,yes
+any,Grilled Seasonal Vegetables,Sides,all,yes
+any,Herbed Rice,Sides,all,yes
+any,Garlic Mashed Potatoes,Sides,sit_down;premium;bar,no
+any,Fresh Fruit Cup,Sides,all,yes
+any,House Pickles,Sides,all,yes
+any,Roasted Mushroom Bowl,Mains,all,yes
+any,Grilled Chicken Bowl,Mains,all,no
+any,Roasted Vegetable Sandwich,Mains,cafe;quick;sit_down,yes
+any,Chicken and Rice Plate,Mains,all,no
+any,Seasonal Fish Plate,Mains,sit_down;premium,no
+any,Breakfast Egg Sandwich,Mains,cafe;quick,no
+any,Vegetable Breakfast Wrap,Mains,cafe;quick,yes
+any,Seasonal Fruit Crumble,Desserts,all,no
+any,Lemon Shortbread,Desserts,all,no
+any,Coconut Rice Pudding,Desserts,all,yes
+any,Berry Sorbet,Desserts,all,yes
+any,Iced Tea,Drinks,all,yes
+any,Sparkling Citrus Cooler,Drinks,all,yes
+any,Ginger Lemon Tea,Drinks,all,yes
+any,Seasonal Fruit Spritzer,Drinks,all,yes
+any,Fresh Mint Tea,Drinks,all,yes
+american,Chicken Pot Pie,Mains,sit_down,no
+american,Grilled Cheese Sandwich,Mains,cafe;quick;bar;sit_down,no
+american,Buffalo Cauliflower,Starters,bar;quick;sit_down,no
+american,Potato Wedges,Sides,all,yes
+american,Banana Pudding,Desserts,cafe;sit_down,no
+italian,Bruschetta,Starters,all,yes
+italian,Pasta e Ceci,Mains,quick;sit_down,yes
+italian,Eggplant Parmigiana,Mains,sit_down,no
+italian,Sauteed Broccoli Rabe,Sides,all,yes
+italian,Panna Cotta,Desserts,sit_down;premium,no
+mexican,Chicken Tinga Tostadas,Mains,quick;bar;sit_down,no
+mexican,Bean and Rice Burrito,Mains,quick;sit_down,yes
+mexican,Esquites,Sides,all,no
+mexican,Salsa Trio,Starters,all,yes
+mexican,Agua de Jamaica,Drinks,all,yes
+korean,Vegetable Japchae,Mains,quick;sit_down,yes
+korean,Tteokbokki,Starters,quick;bar;sit_down,no
+korean,Dak Galbi,Mains,sit_down,no
+korean,Cucumber Muchim,Sides,all,yes
+korean,Barley Tea,Drinks,all,yes
+japanese,Katsu Curry,Mains,quick;sit_down,no
+japanese,Vegetable Tempura,Starters,sit_down,no
+japanese,Edamame,Starters,all,yes
+japanese,Onigiri,Mains,cafe;quick,no
+japanese,Cold Soba,Mains,quick;sit_down,no
+chinese,Dan Dan Noodles,Mains,quick;sit_down,no
+chinese,Tomato and Egg Stir-Fry,Mains,quick;sit_down,no
+chinese,Smashed Cucumber Salad,Starters,all,yes
+chinese,Garlic Bok Choy,Sides,all,yes
+chinese,Jasmine Tea,Drinks,all,yes
+indian,Masala Dosa,Mains,quick;sit_down,yes
+indian,Rajma,Mains,quick;sit_down,yes
+indian,Vegetable Biryani,Mains,sit_down,no
+indian,Jeera Rice,Sides,all,no
+indian,Gulab Jamun,Desserts,sit_down,no
+thai,Pad See Ew,Mains,quick;sit_down,no
+thai,Massaman Curry,Mains,sit_down,no
+thai,Tofu Satay,Starters,sit_down,no
+thai,Jasmine Rice,Sides,all,yes
+thai,Thai Iced Tea,Drinks,all,no
+french,Salade Nicoise,Starters,sit_down;premium,no
+french,Coq au Vin,Mains,sit_down;premium,no
+french,Mushroom Galette,Mains,cafe;sit_down,no
+french,Haricots Verts,Sides,sit_down;premium,no
+french,Tarte Tatin,Desserts,cafe;sit_down;premium,no
+greek,Revithada,Mains,sit_down,yes
+greek,Moussaka,Mains,sit_down,no
+greek,Dolmades,Starters,quick;sit_down,yes
+greek,Lemon Potatoes,Sides,all,yes
+greek,Greek Coffee,Drinks,cafe;sit_down,yes
+mediterranean,Roasted Eggplant Bowl,Mains,quick;sit_down,yes
+mediterranean,Chicken Grain Bowl,Mains,quick;sit_down,no
+mediterranean,White Bean Salad,Starters,all,yes
+mediterranean,Lemon Herb Couscous,Sides,all,yes
+mediterranean,Orange Olive Oil Cake,Desserts,cafe;sit_down,no
+middle_eastern,Mujaddara,Mains,quick;sit_down,yes
+middle_eastern,Chicken Musakhan,Mains,sit_down,no
+middle_eastern,Fattoush,Starters,quick;sit_down,yes
+middle_eastern,Pickled Turnips,Sides,all,yes
+middle_eastern,Cardamom Coffee,Drinks,cafe;sit_down,yes
+turkish,Menemen,Mains,cafe;sit_down,no
+turkish,Chicken Shish Kebab,Mains,quick;sit_down,no
+turkish,Ezme,Starters,all,yes
+turkish,Bulgur Pilaf,Sides,all,no
+turkish,Ayran,Drinks,all,no
+vietnamese,Lemongrass Tofu Rice Bowl,Mains,quick;sit_down,yes
+vietnamese,Com Tam,Mains,quick;sit_down,no
+vietnamese,Banh Xeo,Mains,sit_down,no
+vietnamese,Pickled Carrot and Daikon,Sides,all,yes
+vietnamese,Che Chuoi,Desserts,sit_down,yes
+filipino,Sinigang,Mains,sit_down,no
+filipino,Sisig,Mains,bar;sit_down,no
+filipino,Tortang Talong,Mains,quick;sit_down,no
+filipino,Atchara,Sides,all,yes
+filipino,Turon,Desserts,cafe;quick;sit_down,yes
+caribbean,Curry Goat,Mains,sit_down,no
+caribbean,Ackee and Saltfish,Mains,sit_down,no
+caribbean,Doubles,Mains,quick,yes
+caribbean,Stewed Cabbage,Sides,all,yes
+caribbean,Sorrel Drink,Drinks,all,yes
+ethiopian,Kik Alicha,Mains,sit_down,yes
+ethiopian,Tibs,Mains,sit_down,no
+ethiopian,Gomen,Sides,sit_down,yes
+ethiopian,Atkilt Wat,Sides,sit_down,yes
+ethiopian,Ethiopian Coffee,Drinks,cafe;sit_down,yes
+peruvian,Pollo a la Brasa,Mains,quick;sit_down,no
+peruvian,Arroz Chaufa,Mains,quick;sit_down,no
+peruvian,Papa a la Huancaina,Starters,sit_down,no
+peruvian,Cancha,Sides,all,yes
+peruvian,Picarones,Desserts,quick;sit_down,yes
+brazilian,Picanha,Mains,sit_down;premium,no
+brazilian,Escondidinho,Mains,sit_down,no
+brazilian,Farofa,Sides,all,no
+brazilian,Vinagrete,Sides,all,yes
+brazilian,Acai Bowl,Desserts,cafe;quick,yes
+spanish,Pan con Tomate,Starters,all,yes
+spanish,Albondigas,Starters,bar;sit_down,no
+spanish,Chicken Paella,Mains,sit_down,no
+spanish,Garlic Mushrooms,Sides,bar;sit_down,yes
+spanish,Crema Catalana,Desserts,sit_down,no
+southern_soul,Smothered Chicken,Mains,sit_down,no
+southern_soul,Black-Eyed Pea Stew,Mains,sit_down,yes
+southern_soul,Fried Okra,Sides,quick;sit_down,no
+southern_soul,Glazed Sweet Potatoes,Sides,sit_down,no
+southern_soul,Sweet Potato Pie,Desserts,cafe;sit_down,no
+cajun_creole,Chicken Etouffee,Mains,sit_down,no
+cajun_creole,Blackened Catfish,Mains,sit_down,no
+cajun_creole,Fried Green Tomatoes,Starters,bar;sit_down,no
+cajun_creole,Maque Choux,Sides,sit_down,no
+cajun_creole,Bread Pudding,Desserts,sit_down,no
+steakhouse,Ribeye Steak,Mains,sit_down;premium,no
+steakhouse,Roasted Chicken,Mains,sit_down;premium,no
+steakhouse,Grilled Asparagus,Sides,sit_down;premium,yes
+steakhouse,Baked Potato,Sides,sit_down;premium,yes
+steakhouse,Chocolate Mousse,Desserts,sit_down;premium,no
+seafood,Shrimp Roll,Mains,quick;sit_down,no
+seafood,Grilled Branzino,Mains,sit_down;premium,no
+seafood,Crab Cakes,Starters,sit_down;premium,no
+seafood,Sauteed Greens,Sides,all,yes
+seafood,Key Lime Pie,Desserts,cafe;sit_down,no
+pizza,White Pizza,Mains,quick;sit_down,no
+pizza,Roasted Vegetable Pizza,Mains,quick;sit_down,no
+pizza,Calzone,Mains,quick;sit_down,no
+pizza,Chopped Italian Salad,Starters,quick;sit_down,no
+pizza,Italian Lemon Ice,Desserts,all,yes
+barbecue,Smoked Turkey,Mains,quick;sit_down,no
+barbecue,Barbecue Jackfruit Sandwich,Mains,quick;sit_down,yes
+barbecue,Smoked Chicken Wings,Starters,bar;quick;sit_down,no
+barbecue,Vinegar Slaw,Sides,all,yes
+barbecue,Banana Cream Pie,Desserts,sit_down,no
+burgers,Turkey Burger,Mains,quick;bar;sit_down,no
+burgers,Mushroom Swiss Burger,Mains,quick;bar;sit_down,no
+burgers,Falafel Burger,Mains,quick;sit_down,yes
+burgers,Sweet Potato Fries,Sides,all,yes
+burgers,Chocolate Malt,Drinks,cafe;quick,no
+sandwiches,Tuna Melt,Mains,cafe;quick,no
+sandwiches,Roast Beef Sandwich,Mains,quick;sit_down,no
+sandwiches,Chickpea Salad Sandwich,Mains,cafe;quick,yes
+sandwiches,Pickle Spear,Sides,all,yes
+sandwiches,Lemon Bar,Desserts,cafe;quick,no
+bakery,Pain au Chocolat,Mains,cafe;quick,no
+bakery,Spinach and Feta Pastry,Mains,cafe;quick,no
+bakery,Blueberry Muffin,Desserts,cafe;quick,no
+bakery,Lemon Poppy Seed Loaf,Desserts,cafe;quick,no
+bakery,Chocolate Chip Cookie,Desserts,cafe;quick,no
+coffee_tea,Americano,Drinks,cafe,yes
+coffee_tea,Cappuccino,Drinks,cafe,no
+coffee_tea,Chai Latte,Drinks,cafe,no
+coffee_tea,Tomato and Hummus Toast,Mains,cafe,yes
+coffee_tea,Almond Butter Toast,Mains,cafe,yes
+breakfast_brunch,French Toast,Mains,cafe;sit_down,no
+breakfast_brunch,Tofu Breakfast Scramble,Mains,cafe;quick;sit_down,yes
+breakfast_brunch,Smoked Salmon Bagel,Mains,cafe;quick,no
+breakfast_brunch,Breakfast Potatoes,Sides,all,yes
+breakfast_brunch,Fresh Orange Juice,Drinks,all,yes
+salads,Lentil and Roasted Beet Salad,Mains,cafe;quick,yes
+salads,Quinoa Chickpea Bowl,Mains,cafe;quick,yes
+salads,Salmon Grain Bowl,Mains,quick;sit_down,no
+salads,Seasonal Green Salad,Starters,all,yes
+salads,Lemon Tahini Dressing,Sides,all,yes
+vegan,Mushroom Lentil Bolognese,Mains,quick;sit_down,yes
+vegan,Chickpea Curry,Mains,quick;sit_down,yes
+vegan,Beet Hummus,Starters,all,yes
+vegan,Coconut Chia Pudding,Desserts,cafe;quick,yes
+vegan,Oat Milk Iced Latte,Drinks,cafe;quick,yes
+desserts,Bread Pudding,Desserts,cafe;sit_down,no
+desserts,Lemon Tart,Desserts,cafe;sit_down,no
+desserts,Raspberry Sorbet,Desserts,all,yes
+desserts,Vanilla Panna Cotta,Desserts,sit_down;premium,no
+desserts,Hot Chocolate,Drinks,cafe;sit_down,no

@@ -51,3 +51,56 @@ def test_endpoint_validates_and_returns_scenario_not_forecast():
     assert response.status_code == 200
     assert not response.json["demand_estimated_from_data"]
     assert client.get("/api/economics/scenario").status_code == 400
+
+
+def test_itemized_costs_reconcile_and_fees_change_with_price():
+    inputs = {**BASE, "labor_hours":20, "hourly_wage":20, "payroll_pct":10,
+              "utilities":260, "insurance":260, "dine_in_pct":50, "delivery_pct":20,
+              "commission_pct":25, "packaging":2, "other_variable":1, "card_pct":3,
+              "card_fixed":.3, "party_size":3, "congestion_cost":5}
+    result = scenario(inputs)
+    assert result["daily_labor"] == 440
+    assert result["fixed_cost_per_day"] == 560
+    assert result["variable_cost_per_guest"] == 11.7
+    assert abs(sum(result["cost_breakdown"].values()) - (2000-result["current_daily_profit"])) < .01
+    brute = max(((30-.1*q)*.92-10.1)*q-560-.0125*q*q for q in (i/100 for i in range(20001)))
+    assert abs(result["modeled_optimum"]["daily_profit"]-brute)<.02
+    assert result["estimated_parties_per_day"] == 33.3
+
+
+def test_seating_capacity_and_offsite_share():
+    inputs = {**BASE, "seats":20, "service_hours":4, "dining_minutes":60,
+              "occupancy_pct":50, "dine_in_pct":50, "daily_covers":60}
+    result = scenario(inputs)
+    assert result["dining_capacity"] == 40
+    assert result["feasible_capacity"] == 80
+    assert result["capacity_utilization"] == .75
+    assert result["operating_cases"][-1]["covers"] <= 80
+    with pytest.raises(ValueError):scenario({**inputs,"daily_covers":81})
+    assert scenario({**inputs,"dine_in_pct":0})["feasible_capacity"] == 200
+
+
+def test_cash_runway_and_sensitivity_are_scenarios():
+    result = scenario({**BASE,"unit_cost":30,"cash_available":160000,"startup_cost":100000})
+    assert result["monthly_profit"] == -28600
+    assert result["cash_after_startup"] == 60000
+    assert result["runway_months"] == 2.1
+    assert result["operating_cases"][1]["monthly_profit"] == result["monthly_profit"]
+    assert len(result["sensitivity"]) == 4
+    short = scenario({**BASE,"cash_available":1000,"startup_cost":2000})
+    assert short["startup_shortfall"] == 1000
+    assert short["runway_months"] is None
+
+
+@pytest.mark.parametrize("patch", [{"seats":-1},{"seats":3.5},{"party_size":0},
+                                  {"dine_in_pct":80,"delivery_pct":30},{"card_pct":float('nan')},
+                                  {"cash_available":True}])
+def test_invalid_optional_inputs(patch):
+    with pytest.raises(ValueError):scenario({**BASE,**patch})
+
+
+def test_workspace_accepts_old_and_expanded_scenarios_and_shared_dishes():
+    from workspace_schema import valid_plans
+    assert valid_plans({"cafe":{"draft":BASE}})
+    assert valid_plans({"cafe":{"draft":scenario(BASE)["inputs"],"basket":{"shared_starter":.25}}})
+    assert not valid_plans({"cafe":{"basket":{"shared_starter":float('nan')}}})

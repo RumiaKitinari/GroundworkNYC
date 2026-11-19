@@ -6,6 +6,8 @@
   --space-5: 24px; --space-6: 32px; --radius-card: 12px;
 }
 
+.app-frame #metricRibbon {grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+
 :root[data-theme="dark"] {
   --void: #0e171f; --bg: #111d27; --panel: #172630; --panel-2: #1d303d;
   --line: #314654; --line-bright: #547082; --text: #dae5ed; --bright: #f7fafc;
@@ -649,3 +651,89 @@
 }
 .app-frame #competitionBack {margin-bottom:16px}
 .app-frame .competition-area-cards {margin:16px 0}
+
+.library-mode {display:flex;margin:12px 0}
+.operating-detail-section {border-top:1px solid var(--line);padding-top:20px;margin-top:24px}
+.operating-detail-section h4 {font-size:16px;margin:16px 0 12px}
+.operating-detail-section .muted {font-size:12px;line-height:1.6}
+.operating-detail-section details {border-top:1px solid var(--line);padding:14px 0}
+.operating-detail-section summary {cursor:pointer;font-size:13px;font-weight:600}
+.operating-detail-section>#operatingOutlook {border-top:0;padding:0}
+.operating-detail-section>#operatingOutlook>.economics-kpis {margin-top:18px}
+.operating-cost-list {margin-top:16px}
+.operating-cost-list>div {display:grid;grid-template-columns:minmax(0,1fr) minmax(40px,1fr) minmax(80px,auto);gap:12px;align-items:center;padding:8px 0;font-size:12px}
+.operating-cost-list meter {width:100%;height:12px}
+.operating-cost-total {border-top:1px solid var(--line);font-weight:700}
+#economicsResults.is-stale {opacity:.55}
+.library-mode button {flex:1;font-size:11px;min-height:34px}
+.recipe-library-basis,.recipe-credit,#recipeLibraryStatus {font-size:11px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.recipe-credit a,.recipe-line-benchmark a {color:var(--blue)}
+.recipe-dialog #recipeSource {font-size:12px;line-height:1.6;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.recipe-dialog #recipeSource:empty {display:none}
+.recipe-dialog .recipe-benchmark-tools {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0}
+.recipe-dialog #recipeBenchmarkStatus {font-size:11px;color:var(--muted);flex:1;min-width:150px}
+.recipe-dialog .recipe-line {padding-bottom:12px;border-bottom:1px solid var(--line)}
+.recipe-dialog .recipe-line-benchmark {grid-column:1/-1;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.recipe-dialog .recipe-line-benchmark .quiet-action {width:auto;font-size:11px;margin:0}
+.recipe-dialog.source-recipe-dialog {max-height:85vh;overflow:auto;width:min(680px,calc(100vw - 32px));box-sizing:border-box}
+.source-recipe-dialog header {display:flex;justify-content:space-between;align-items:start;gap:12px}
+.source-recipe-dialog h2 {font-size:22px;overflow-wrap:anywhere;line-height:1.3}
+.source-recipe-dialog h3 {font-size:15px;margin:18px 0 8px}
+.source-recipe-dialog li {font-size:13px;line-height:1.7;margin-bottom:5px}
+.source-recipe-dialog footer {display:flex;justify-content:space-between;align-items:end;gap:12px;margin-top:20px;flex-wrap:wrap}
+.source-recipe-dialog footer label {display:grid;gap:6px;font-size:12px}
+.source-recipe-dialog select {padding:8px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:4px}
+.source-recipe-dialog .recipe-source-yield {font-size:12px;color:var(--muted)}
+
+/* Menu editing stays unframed; secondary fields are expanded per dish. */
+.app-frame [data-panel="menu"] .menu-workspace {grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:28px;padding:18px 20px;margin:0;align-items:start}
+.app-frame [data-panel="menu"] .menu-selection,.app-frame [data-panel="menu"] .menu-discovery {border:0;border-radius:0;padding:0;background:none;min-width:0}
+.app-frame [data-panel="menu"] .menu-discovery {border-left:1px solid var(--line);padding-left:24px}
+.app-frame [data-panel="menu"] .menu-saved-filters {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;font-size:12px;color:var(--muted)}
+.app-frame [data-panel="menu"] .menu-saved-filters select {max-width:190px;padding:7px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--text)}
+.app-frame [data-panel="menu"] .menu-saved-section {padding:10px 0 0}
+.app-frame [data-panel="menu"] .menu-saved-section h4 {display:flex;justify-content:space-between;margin:0;padding:6px 0;font-size:11px}
+.app-frame [data-panel="menu"] .menu-saved-item {display:block;padding:16px 0;border-bottom:1px solid var(--line)}
+.app-frame [data-panel="menu"] .menu-dish-main {display:grid;grid-template-columns:minmax(0,1fr) 58px 28px;align-items:center;gap:8px}
+.app-frame [data-panel="menu"] .menu-dish-main > * {grid-area:auto}
+.app-frame [data-panel="menu"] .menu-item-name input {border:0;background:transparent;padding-left:0;font-size:14px}
+.app-frame [data-panel="menu"] .menu-dish-pricing {display:grid;grid-template-columns:minmax(85px,1fr) minmax(100px,1fr) minmax(100px,1.15fr);gap:12px;align-items:start;margin:12px 0}
+.app-frame [data-panel="menu"] .menu-dish-pricing > * {grid-area:auto}
+.app-frame [data-panel="menu"] .menu-price small {font-size:10px;white-space:normal;min-height:14px}
+.app-frame [data-panel="menu"] .menu-price span {top:25px}
+.app-frame [data-panel="menu"] .menu-dish-contribution {display:grid;gap:4px;color:var(--muted);min-width:0}
+.app-frame [data-panel="menu"] .menu-dish-contribution small {font-size:10px;line-height:1.4}
+.app-frame [data-panel="menu"] .menu-dish-contribution strong {font-size:17px;color:var(--text);min-height:24px;overflow-wrap:anywhere}
+.app-frame [data-panel="menu"] .menu-dish-contribution.is-warning strong {color:#b44448}
+.app-frame [data-panel="menu"] .menu-dish-bottom {display:flex;align-items:start;justify-content:space-between;gap:12px}
+.app-frame [data-panel="menu"] .menu-dish-bottom details {flex:1;min-width:0;font-size:12px;color:var(--muted)}
+.app-frame [data-panel="menu"] .menu-dish-bottom summary {cursor:pointer;padding:8px 0}
+.app-frame [data-panel="menu"] .menu-dish-details {display:grid;gap:12px;padding:12px 0}
+.app-frame [data-panel="menu"] .menu-dish-details label {display:grid;gap:6px;font-size:11px}
+.app-frame [data-panel="menu"] .menu-dish-details input,.app-frame [data-panel="menu"] .menu-dish-details select {grid-area:auto;border:1px solid var(--line);padding:8px}
+.app-frame [data-panel="menu"] .menu-target-price {flex:0 0 112px;min-height:32px;margin:0;padding:6px 10px;font-size:11px;white-space:nowrap}
+.app-frame [data-panel="menu"] .menu-order button:disabled {opacity:.3;cursor:default}
+.app-frame [data-panel="menu"] .menu-basket-strip {display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding:16px 0}
+.app-frame [data-panel="menu"] .menu-basket-strip > div {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.app-frame [data-panel="menu"] .menu-basket-strip strong {font-size:14px}
+.app-frame [data-panel="menu"] .menu-basket-strip span {font-size:12px;color:var(--muted)}
+.app-frame [data-panel="menu"] .menu-controls {grid-template-columns:1fr;gap:8px}
+.app-frame [data-panel="menu"] #menuPlanning {margin:0;padding:0 20px}
+.app-frame [data-panel="menu"] .menu-pricing-toolbar {padding:12px 20px;gap:12px;flex-wrap:wrap}
+@media(max-width:1150px) {
+ .app-frame [data-panel="menu"] .menu-workspace {grid-template-columns:1fr}
+ .app-frame [data-panel="menu"] .menu-discovery {border-left:0;border-top:1px solid var(--line);padding:20px 0 0}
+ .app-frame [data-panel="menu"] .menu-controls {grid-template-columns:minmax(0,1fr) 160px}
+}
+@media(max-width:600px) {
+ .app-frame [data-panel="menu"] .menu-workspace {padding:14px;gap:18px}
+ .app-frame [data-panel="menu"] .menu-dish-pricing {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .app-frame [data-panel="menu"] .menu-dish-contribution {grid-column:1/-1;grid-template-columns:1fr auto;align-items:center}
+ .app-frame [data-panel="menu"] .menu-dish-contribution small:last-child {grid-column:1/-1}
+ .app-frame [data-panel="menu"] .menu-basket-strip {align-items:start;flex-direction:column}
+ .app-frame [data-panel="menu"] .menu-controls {grid-template-columns:1fr}
+ .app-frame [data-panel="menu"] #menuPlanning {padding:0 14px}
+ .app-frame [data-panel="menu"] .menu-pricing-toolbar {padding:12px 14px}
+ .app-frame [data-panel="menu"] .menu-custom-form {grid-template-columns:minmax(0,1fr) 110px}
+ .app-frame [data-panel="menu"] .menu-custom-form button {grid-column:1/-1}
+}
