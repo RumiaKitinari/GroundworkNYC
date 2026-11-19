@@ -44,6 +44,7 @@ function renderModelOutputSummary() {
 
 function renderTeamExplorers() {
   if (!dashboard) return;
+  if (selectedLocation()._details_loaded === false) return;
   if (explorerOwner !== accountOwner) {
     explorerOwner=accountOwner;
     const saved=storedObject(`groundwork-explorer-view:${accountOwner || "guest"}`) || {};

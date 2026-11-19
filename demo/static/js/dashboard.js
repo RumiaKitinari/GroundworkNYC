@@ -22,6 +22,10 @@ let nycBoundaryPending = false;
 let nycBoundaryRetryAfter = 0;
 let activeView = "discover";
 let requestId = 0;
+let dashboardController = null;
+let dashboardInputTimer = null;
+const locationDetailRequests = new WeakMap();
+let detailRenderRequest = null;
 let locationMap = null;
 let mapSizeObserver = null;
 let mapMarkers = [];
@@ -160,6 +164,7 @@ function renderAnalysisNavigation() {
 
 function selectView(view) {
   activeView = view;
+  if (dashboard && selectedLocation()._details_loaded === false) { hydrateSelectedLocation(); return; }
   document.querySelectorAll(".feature-tab").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.view === view);
     button.setAttribute("aria-current", button.dataset.view === view ? "page" : "false");
@@ -876,14 +881,22 @@ function conceptParams() {
 }
 
 async function loadDashboard() {
+  clearTimeout(dashboardInputTimer);
+  dashboardController?.abort();
+  const controller = new AbortController();
+  dashboardController = controller;
   const currentRequest = ++requestId;
   const status = document.querySelector("#dashboardStatus");
   status.hidden = false;
   status.textContent = "Updating Locations...";
   document.querySelector(".workspace").setAttribute("aria-busy", "true");
   const params = conceptParams();
+  params.set("view", "summary");
+  if (selectedId) params.set("detail_id", selectedId);
+  const restoredPropertyId = selectedPropertyId || currentPlan().selected_property_id;
+  if (restoredPropertyId) params.set("detail_property_id", restoredPropertyId);
   try {
-    const response = await fetch(`/api/dashboard?${params}`);
+    const response = await fetch(`/api/dashboard?${params}`, {signal:controller.signal});
     if (!response.ok) throw new Error("Dashboard request failed");
     const result = await response.json();
     if (currentRequest !== requestId) return false;
@@ -892,6 +905,7 @@ async function loadDashboard() {
       document.querySelector(".workspace").classList.add("has-no-results");
       return false;
     }
+    Object.defineProperty(result, "_detailQuery", {value:params.toString()});
     dashboard = result;
     if (!selectedPropertyId) selectedPropertyId = currentPlan().selected_property_id || null;
     if (!(dashboard.properties || []).some(row => row.id === selectedPropertyId)) selectedPropertyId = null;
@@ -915,11 +929,14 @@ async function loadDashboard() {
       selectedId = dashboard.selected;
     }
     syncSavedLocations();
+    await loadLocationDetails(result, selectedLocation().id, controller.signal);
+    if (currentRequest !== requestId || controller.signal.aborted) return false;
     renderAll();
     if (activeView === "menu") loadMenuSuggestions();
     status.hidden = true;
     return true;
   } catch (error) {
+    if (controller.signal.aborted) return false;
     if (currentRequest === requestId) {
       status.textContent = "Unable To Update Locations. Select Refresh To Retry.";
       document.querySelector(".workspace").classList.add("has-no-results");
@@ -928,6 +945,55 @@ async function loadDashboard() {
   } finally {
     if (currentRequest === requestId) document.querySelector(".workspace").setAttribute("aria-busy", "false");
   }
+}
+
+
+function scheduleDashboardLoad() {
+  clearTimeout(dashboardInputTimer);
+  ++requestId;
+  dashboardController?.abort();
+  dashboardInputTimer = setTimeout(loadDashboard, 250);
+}
+
+async function loadLocationDetails(source, id, signal = dashboardController?.signal) {
+  const groups = [source.locations, source.saved_locations || [], source.property_locations || []];
+  const row = groups.flat().find(item => item.id === id);
+  if (!row || row._details_loaded !== false) return;
+  if (!locationDetailRequests.has(source)) locationDetailRequests.set(source, new Map());
+  const requests = locationDetailRequests.get(source);
+  if (!requests.has(id)) {
+    const params = new URLSearchParams(source._detailQuery);
+    params.delete("view");
+    params.set("release_id", source.meta.release_id);
+    const pending = fetch(`/api/dashboard/details/${encodeURIComponent(id)}?${params}`, {signal})
+      .then(async response => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Area details unavailable. Refresh to retry.");
+        if (result.release_id !== source.meta.release_id || result.location?.id !== id) throw new Error("Area evidence changed. Refresh the search.");
+        for (const group of groups) for (const item of group) if (item.id === id) Object.assign(item, result.location);
+      }).catch(error => {requests.delete(id); throw error;});
+    requests.set(id, pending);
+  }
+  return requests.get(id);
+}
+
+function hydrateSelectedLocation() {
+  const source = dashboard, id = selectedLocation().id;
+  if (detailRenderRequest?.source === source && detailRenderRequest.id === id) return;
+  const ticket = {source, id};
+  detailRenderRequest = ticket;
+  loadLocationDetails(source, id).then(() => {
+    if (dashboard !== source || selectedLocation().id !== id) return;
+    const focusId = document.activeElement?.id;
+    renderAll();
+    selectView(activeView);
+    if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});
+  }).catch(error => {
+    if (error.name === "AbortError" || dashboard !== source || selectedLocation().id !== id) return;
+    const status = document.querySelector("#dashboardStatus");
+    status.hidden = false;
+    status.textContent = error.message;
+  }).finally(() => {if (detailRenderRequest === ticket) detailRenderRequest = null;});
 }
 
 function allLocations() {
@@ -1779,6 +1845,7 @@ function assessmentBasis(location) {
 }
 
 function renderIntel() {
+  if (selectedLocation()._details_loaded === false) { hydrateSelectedLocation(); return; }
   renderResultNavigation();
   const location = selectedLocation();
   const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
@@ -1940,6 +2007,7 @@ function locationComparisonMarkup(location) {
 }
 
 function renderMarketProfile() {
+  if (selectedLocation()._details_loaded === false) { hydrateSelectedLocation(); return; }
   const location = selectedLocation(), profile = location.market_profile || {};
   const factors = [...location.score_components].filter(row => row.coverage > 0 && row.score != null).sort((a,b) => b.score - a.score);
   const modelRanking = Boolean(location.ranking_components);
@@ -3367,8 +3435,9 @@ async function calculateEconomics() {
   try {
     const response = await fetch(`/api/economics/scenario?${params}`);
     const result = await response.json();
-    if (request !== economicsRequestId) return;
     if (!response.ok) throw new Error(result.error || "Scenario unavailable");
+    await ensureCharts();
+    if (request !== economicsRequestId) return;
     try {
       localStorage.setItem(economicsContext, JSON.stringify(Object.fromEntries(params)));
       const plan = currentPlan(); plan.draft = Object.fromEntries(params); savePlan(plan);
@@ -3467,6 +3536,7 @@ function renderPanels() {
 }
 
 function renderAll() {
+  if (selectedLocation()._details_loaded === false) { hydrateSelectedLocation(); return; }
   const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
   if (property && property.location_id !== selectedId) selectedPropertyId = null;
   rememberPropertySelection();
@@ -3678,6 +3748,8 @@ function openBrief() {
 
 function applyBrief() { submitEntryBrief(); }
 
+document.querySelector("#briefEditButton").addEventListener("click", openBrief);
+
 document.querySelector("#dealSelect").addEventListener("change", event => {
   state.dealType = event.target.value;
   syncBriefControls();
@@ -3689,7 +3761,7 @@ document.querySelector("#rentRange").addEventListener("input", event => {
   state.rentCap = Number(event.target.value) * 1000;
   syncBriefControls();
   persistBrief();
-  loadDashboard();
+  scheduleDashboardLoad();
 });
 
 document.querySelector("#briefDeal").addEventListener("change", (event) => {

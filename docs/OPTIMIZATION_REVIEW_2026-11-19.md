@@ -4,6 +4,8 @@ The finalized local integration keeps Jas's design and the added tools. The next
 round should improve loading, accessibility and reliability without redesigning
 the product.
 
+The first implementation pass is complete. See [measured results and validation](PERFORMANCE_RESULTS_2026-11-19.md). The observations below record the original baseline.
+
 ## Measurements
 
 Measured the integrated local Flask process, with the installed private data and
@@ -49,9 +51,7 @@ does not itself prevent keyboard interaction with the page behind it.
 | 2 | Add a reproducible browser smoke check and performance budget to CI. | Current CI runs frontend units and selected Python tests; local browser checks caught an accessibility defect those checks miss. Include guest/brief entry, map selection, menu cost transfer, economics, Advisor apply/discard/undo, and narrow layout with a small deterministic fixture. Keep private datasets out of CI. |
 | 3 | Improve data availability and freshness messaging at the point of use. | Retain distinctions between synthetic scenarios, registry records and sourced leads. Show current source coverage and verification dates; prioritize verified property availability/rent coverage. Continue calling the model an archive proxy until validated outcomes exist. |
 
-Start with response size, redundant requests and modal focus. They address
-observed problems and preserve the existing design. The remaining rows are
-proposed work; this integration has not implemented or benchmarked those changes.
+The first pass implements compact/on-demand area evidence, redundant-search prevention, modal focus, compression, asset fingerprints, deferred Chart.js and browser CI checks. The full inventory is retained. Broader module splitting, shared calculation caches and data coverage remain future work; see the linked results for exact measurements and scope.
 
 ## Release follow-through
 

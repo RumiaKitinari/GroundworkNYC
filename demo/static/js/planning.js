@@ -136,6 +136,7 @@ async function renderScenarioLibrary() {
       if (!response.ok) throw new Error("Saved Scenario Unavailable");
       return {name, result: await response.json()};
     }));
+    await ensureCharts();
     if (revision !== scenarioComparisonRevision) return;
     const colors = ["#246da5", "#15836e", "#bb7b17", "#b0609e"];
     board.insertAdjacentHTML("beforeend", `<div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>Scenario</th><th>Daily Profit</th><th>Break-Even Covers</th><th>Capacity</th><th>Loss At Expected Volume</th></tr></thead><tbody>${results.map(({name,result}) => `<tr><th scope="row">${escapeHtml(name)}</th><td>${money(result.current_daily_profit)}</td><td>${result.break_even_covers ?? "Not Feasible"}</td><td>${Math.round(result.capacity_utilization*100)}%</td><td>${result.current_daily_profit < 0 ? "Yes" : "No"}</td></tr>`).join("")}</tbody></table></div>`);

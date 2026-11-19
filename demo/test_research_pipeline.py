@@ -117,6 +117,25 @@ class LocalTwoStageTests(unittest.TestCase):
             self.assertEqual(snapshot['scoring']['ranking_mode'], 'survival_cuisine_gap')
             self.assertEqual([(row['id'], row['opportunity']) for row in snapshot['locations'][:35]], expected)
 
+    def test_compact_transport_keeps_rankings_and_restores_exact_area_evidence(self):
+        full = self.response()
+        query = self.query + '&average_check=35'
+        summary = self.client.get(query + '&view=summary').get_json()
+        self.assertEqual(summary['comparison'], full['comparison'])
+        self.assertEqual(summary['property_search'], full['property_search'])
+        for key in ['locations', 'properties']:
+            self.assertEqual([row['id'] for row in summary[key]], [row['id'] for row in full[key]])
+        target = next(row for row in summary['property_locations'] if not row['_details_loaded'])
+        response = self.client.get('/api/dashboard/details/' + target['id'] + '?' + query.split('?', 1)[1]
+                                   + '&release_id=' + summary['meta']['release_id'])
+        self.assertEqual(response.status_code, 200)
+        restored = response.get_json()['location']
+        self.assertTrue(restored.pop('_details_loaded'))
+        original = next(row for row in full['property_locations'] if row['id'] == target['id'])
+        self.assertEqual(restored, original)
+        stale = self.client.get('/api/dashboard/details/' + target['id'] + '?release_id=old')
+        self.assertEqual(stale.status_code, 409)
+
     def test_advisor_ranker_never_substitutes_screening_for_a_missing_research_gap(self):
         from werkzeug.datastructures import MultiDict
 

@@ -1,4 +1,5 @@
 /* Explicit recipe assumptions and ingredient contribution, never inferred sales. */
+let menuAnalysisRevision = 0;
 let menuAnalysisChart = null;
 let removedMenuItem = null;
 let recipeState = null;
@@ -61,7 +62,8 @@ function rememberRemovedMenuItem(id) {
   removedMenuItem={key:planKey(),index,item:structuredClone(savedMenu[index]),detail:structuredClone(plan.menu_details[id] || {}),quantity:plan.basket[id]};
 }
 
-function renderAdvancedMenu() {
+async function renderAdvancedMenu() {
+  const revision = ++menuAnalysisRevision;
   document.querySelector("#menuPlanning").hidden=menuView!=="plan";
   document.querySelector(".menu-pricing-toolbar").hidden=menuView!=="plan";
   document.querySelector("#menuUndoNotice").hidden=!removedMenuItem || removedMenuItem.key!==planKey();
@@ -78,6 +80,8 @@ function renderAdvancedMenu() {
     <div class="menu-analysis-review"><span>${unpriced} Unpriced</span><span>${uncosted} Without Ingredient Costs</span><span>${rows.filter(item=>item.contribution<=0).length} At Or Below Ingredient Cost</span></div>
     <small class="financial-qualification">Ingredient-only differences exclude labor, rent, packaging and other operating expenses.</small>`;
   if (!rows.length) return;
+  try { await ensureCharts(); } catch { return; }
+  if (revision !== menuAnalysisRevision || menuView !== "analysis" || activeView !== "menu") return;
   const shown=rows.slice(0,20), color=getComputedStyle(document.documentElement).getPropertyValue("--text").trim();
   document.querySelector(".menu-analysis-chart").style.height=`${Math.max(180,shown.length*32+70)}px`;
   menuAnalysisChart=new Chart(document.querySelector("#menuContributionChart"), {

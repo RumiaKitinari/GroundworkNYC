@@ -105,7 +105,6 @@ From the working checkout:
 .venv/bin/python -m flask --app demo/app.py run --host 127.0.0.1 --port 5002 --no-reload
 ```
 
-The integrated preview uses <http://127.0.0.1:5002>. The pre-existing process on
-port 5001 was not restarted; it can retain older Python code until restarted.
+The integrated preview uses <http://127.0.0.1:5002>. The later [performance pass](PERFORMANCE_RESULTS_2026-11-19.md) restarted the local processes on ports 5001 and 5002 to load the updated Python code.
 
 See [the optimization review](OPTIMIZATION_REVIEW_2026-11-19.md) for the next work.

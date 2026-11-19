@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Groundwork | Location Intelligence</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/maplibre/maplibre-gl.css') }}" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=20261119-integrated" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}?v=20261029-planning" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/explorers.css') }}?v=20261029" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/entry.css') }}?v=20261119-integrated" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/product.css') }}?v=20261119-integrated" />
+    <link rel="stylesheet" href="{{ asset_url('vendor/maplibre/maplibre-gl.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/dashboard.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/workspace.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/explorers.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/entry.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/product.css') }}" />
   </head>
   <body{% if advisor_preview %} data-advisor-preview="{{ advisor_preview }}"{% endif %}>
     <div class="app-frame">
@@ -675,15 +675,16 @@
 
     <form id="logoutForm" method="post" action="{{ url_for('auth_action', action='logout') }}" hidden><input type="hidden" name="csrf_token" value="{{ csrf }}" /></form>
     <script>window.GROUNDWORK_MENU_OWNER = {{ (email or 'guest')|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }};</script>
-    <script src="{{ url_for('static', filename='vendor/maplibre/maplibre-gl.js') }}"></script>
-    <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/explorers.js') }}?v=20261119-integrated"></script>
-    <script src="{{ url_for('static', filename='js/planning.js') }}?v=20261119-integrated"></script>
-    <script src="{{ url_for('static', filename='js/operating_details.js') }}?v=20261119-integrated"></script>
-    <script src="{{ url_for('static', filename='js/menu_library.js') }}?v=20261111-recipe-library"></script>
-    <script src="{{ url_for('static', filename='js/menu_lab.js') }}?v=20261111-recipe-library"></script>
-    <script src="{{ url_for('static', filename='js/business_workspace.js') }}?v=20261029"></script>
-    <script src="{{ url_for('static', filename='js/entry.js') }}?v=20261119-integrated"></script>
-    <script src="{{ url_for('static', filename='js/dashboard.js') }}?v=20261119-integrated"></script>
+    <script src="{{ asset_url('vendor/maplibre/maplibre-gl.js') }}"></script>
+    <script>window.GROUNDWORK_CHART_URL = {{ asset_url('vendor/chartjs/chart.umd.js')|tojson }};</script>
+    <script src="{{ asset_url('js/runtime.js') }}"></script>
+    <script src="{{ asset_url('js/explorers.js') }}"></script>
+    <script src="{{ asset_url('js/planning.js') }}"></script>
+    <script src="{{ asset_url('js/operating_details.js') }}"></script>
+    <script src="{{ asset_url('js/menu_library.js') }}"></script>
+    <script src="{{ asset_url('js/menu_lab.js') }}"></script>
+    <script src="{{ asset_url('js/business_workspace.js') }}"></script>
+    <script src="{{ asset_url('js/entry.js') }}"></script>
+    <script src="{{ asset_url('js/dashboard.js') }}"></script>
   </body>
 </html>

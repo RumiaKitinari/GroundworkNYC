@@ -38,7 +38,11 @@ from decision_lab import analyze_scenarios, scenario_grid
 from site_advisor import build_evidence, compare_rankings, evidence_version, published_sample, scenario_arguments, screening_factor_changes, site_brief
 
 
+from web_performance import dashboard_summary, install_http_performance
+
+
 app = Flask(__name__)
+install_http_performance(app)
 app.config["SURVIVAL_CONFIG"] = os.environ.get("GROUNDWORK_SURVIVAL_CONFIG", str(DEFAULT_CONFIG))
 app.config["CUSTOMER_ACCESS_CONFIG"] = str(DEFAULT_ACCESS_CONFIG)
 
@@ -1844,7 +1848,7 @@ def rank_snapshot(inputs, package, rows, survival, access):
                      "release_id": package["release_id"], "concept": inputs.concept.public()}}
 
 
-def _dashboard(args, *, advisor_snapshot=False):
+def _dashboard(args, *, advisor_snapshot=False, detail_geoid=None):
     try:
         inputs = dashboard_inputs(args)
     except ValueError as error:
@@ -1854,6 +1858,8 @@ def _dashboard(args, *, advisor_snapshot=False):
     borough, sort_by, finance = inputs.borough, inputs.sort_by, inputs.finance
     concept_name = (args.get("concept_name", "Restaurant Concept") or "Restaurant Concept").strip()[:80]
     package = integrated_package()
+    if detail_geoid and args.get("release_id") and args["release_id"] != package["release_id"]:
+        return jsonify({"error": "The data release changed. Refresh the search."}), 409
     ranked_locations, survival_status, access_status = rank_locations(inputs, package, with_access=not advisor_snapshot)
     from research_pipeline import requested
     research_mode = requested(app.config["SURVIVAL_CONFIG"])
@@ -1886,6 +1892,11 @@ def _dashboard(args, *, advisor_snapshot=False):
     attach_access(saved_locations, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
     for row in saved_locations:
         attach_runtime_policy(row)
+    if detail_geoid:
+        location = ranked_lookup.get(detail_geoid)
+        if location is None:
+            return jsonify({"error": "This area is outside the current search."}), 404
+        return jsonify({"location": {**location, "_details_loaded": True}, "release_id": package["release_id"]})
     avg_confidence = round(sum(row["confidence_score"] for row in locations) / len(locations))
     finance["purchase_budget"] = purchase_budget
     finance["average_check"] = concept.average_check
@@ -1900,8 +1911,7 @@ def _dashboard(args, *, advisor_snapshot=False):
     property_locations = [row for row in ranked_locations if row["id"] in property_location_ids]
     rent_data = load_rent_benchmarks(PROJECT_ROOT / "data")
     rent_by_geoid = rent_data.get("by_geoid", {})
-    return jsonify(
-        {
+    payload = {
             "locations": locations,
             "saved_locations": saved_locations,
             "property_locations": property_locations,
@@ -1957,7 +1967,14 @@ def _dashboard(args, *, advisor_snapshot=False):
                 "unsupported_values": unsupported_values(properties),
             },
         }
-    )
+    return jsonify(dashboard_summary(payload, args) if args.get("view") == "summary" else payload)
+
+
+@app.get("/api/dashboard/details/<geoid>")
+def dashboard_location_details(geoid):
+    if len(geoid) != 11 or not geoid.isascii() or not geoid.isdigit():
+        return jsonify({"error": "Choose a valid tract identifier."}), 400
+    return _dashboard(request.args, detail_geoid=geoid)
 
 
 @app.get("/site-advisor-preview")

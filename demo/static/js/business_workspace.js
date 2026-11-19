@@ -67,8 +67,9 @@ async function calculateBusinessPlan() {
   try {
     const response = await fetch("/api/planning/forecast", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({operating, assumptions})});
     const result = await response.json();
-    if (revision !== businessRevision || key !== planKey() || activeView !== "workspace") return;
     if (!response.ok) throw new Error(result.error || "Cash Plan Unavailable.");
+    await ensureCharts();
+    if (revision !== businessRevision || key !== planKey() || activeView !== "workspace") return;
     businessForecastResult = result;
     const latest = currentPlan(); latest.planning_inputs = result.planning_inputs;
     status.textContent = savePlan(latest) ? "User-Assumed Scenario · Month-End Cash" : "Calculated · Unable To Save This Plan";
