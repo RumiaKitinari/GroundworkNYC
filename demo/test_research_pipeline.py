@@ -103,6 +103,38 @@ class LocalTwoStageTests(unittest.TestCase):
             with patch.dict(app.app.config, SURVIVAL_CONFIG=str(config)):
                 self.assertEqual(self.client.get(self.query).status_code, 503)
 
+    def test_advisor_snapshot_uses_the_same_price_independent_research_ranking(self):
+        from werkzeug.datastructures import MultiDict
+
+        expected = [(row['id'], row['opportunity']) for row in self.response()['locations']]
+        for price in ['18', '65']:
+            args = MultiDict({'cuisine': 'korean', 'profile': 'restaurant', 'service_style': 'casual',
+                              'price_mode': 'exact', 'average_check': price})
+            with app.app.test_request_context('/'):
+                response = app._dashboard(args, advisor_snapshot=True)
+            self.assertEqual(response.status_code, 200)
+            snapshot = response.get_json()
+            self.assertEqual(snapshot['scoring']['ranking_mode'], 'survival_cuisine_gap')
+            self.assertEqual([(row['id'], row['opportunity']) for row in snapshot['locations'][:35]], expected)
+
+    def test_advisor_ranker_never_substitutes_screening_for_a_missing_research_gap(self):
+        from werkzeug.datastructures import MultiDict
+
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / 'config.json'
+            value = json.loads(self.config.read_text())
+            value['cuisine_scores'] = str(Path(folder) / 'missing.csv')
+            config.write_text(json.dumps(value))
+            with patch.dict(app.app.config, SURVIVAL_CONFIG=str(config)):
+                inputs = app.dashboard_inputs(MultiDict({'cuisine': 'korean'}))
+                rows, status, _ = app.rank_locations(inputs, app.integrated_package())
+                self.assertEqual(rows, [])
+                self.assertNotEqual(status['ranking_mode'], 'survival_cuisine_gap')
+                with app.app.test_request_context('/'):
+                    response, code = app._dashboard(MultiDict({'cuisine': 'korean'}), advisor_snapshot=True)
+                self.assertEqual(code, 503)
+                self.assertEqual(response.get_json()['decision_status'], 'two_stage_unavailable')
+
     def test_frozen_model_and_assessment_approval_flags_unchanged(self):
         config = json.loads(self.config.read_text())
         bundle = json.loads((ROOT / config['research_bundle']).read_text())
