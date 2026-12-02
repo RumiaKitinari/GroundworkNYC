@@ -729,6 +729,7 @@ const suggestionStyles = [
 let visibleSuggestions = [];
 let selectedSuggestionIndex = -1;
 let activeConceptInput = null;
+let placeLookupId = 0;
 
 function normalizeConceptText(value) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -786,6 +787,10 @@ function chooseConceptSuggestion(item, input, preserveName = false) {
     openPlanProperty(item.id); input.value = ""; closeConceptSuggestions(); return;
   }
   if (item.kind === "location") {
+    mapInventory = "areas"; document.querySelector("#mapInventorySelect").value = "areas";
+    if (!allLocations().some(row => row.id === item.id)) {
+      openSearchedLocation(item.id); input.value = ""; closeConceptSuggestions(); return;
+    }
     selectedId = item.id;
     selectedPropertyId = null;
     selectView("discover");
@@ -819,13 +824,76 @@ function chooseConceptSuggestion(item, input, preserveName = false) {
   closeConceptSuggestions();
 }
 
+async function assessPlaceQuery(query) {
+  const values = Object.fromEntries(conceptParams());
+  for (const key of ["saved_id", "other_fixed_costs", "variable_cost_pct", "operating_days"]) delete values[key];
+  values[/^\d{11}$/.test(query) ? "geoid" : "area"] = query;
+  const response = await fetch("/api/model/assess", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(values)});
+  const result = await response.json();
+  return result;
+}
+
+async function presentPlaceAssessment(query) {
+  const source = dashboard, ticket = ++placeLookupId;
+  const status = document.querySelector("#dashboardStatus");
+  status.hidden = false; status.textContent = "Checking area evidence...";
+  try {
+    const result = await assessPlaceQuery(query);
+    if (source !== dashboard || ticket !== placeLookupId) return;
+    status.textContent = result.score != null
+      ? `${result.target_estimate ? "Reference-based estimate" : "Area score"}: ${result.score}/100 · 60/40 model. Review local evidence and the reference scope.`
+      : result.choices?.length ? `${result.error} Options: ${result.choices.join("; ")}`
+      : result.error || "Local model inputs are unavailable. Review the broader area or provide more location evidence.";
+  } catch {
+    if (source === dashboard && ticket === placeLookupId) status.textContent = "Area evidence is temporarily unavailable. Retry or select a listed location.";
+  }
+}
+
+async function openSearchedLocation(geoid) {
+  const source = dashboard, ticket = ++placeLookupId;
+  const status = document.querySelector("#dashboardStatus");
+  status.hidden = false; status.textContent = "Loading area evidence...";
+  try {
+    const params = conceptParams(); params.set("release_id", source.meta.release_id);
+    const response = await fetch(`/api/dashboard/details/${encodeURIComponent(geoid)}?${params}`);
+    const result = await response.json();
+    if (source !== dashboard || ticket !== placeLookupId) return;
+    if (!response.ok) {
+      const assessment = await assessPlaceQuery(geoid);
+      if (source !== dashboard || ticket !== placeLookupId) return;
+      status.textContent = assessment.score != null
+        ? `Reference-based area estimate: ${assessment.score}/100 using the 60/40 rule. Exact-location evidence is limited; review neighborhood, borough or city references.`
+        : assessment.error || "No supported local estimate is available. Choose a nearby listed area or add location evidence.";
+      return;
+    }
+    if (result.release_id !== source.meta.release_id) throw new Error("Area evidence changed. Refresh the search.");
+    (source.explored_locations ||= []).push(result.location);
+    selectedId = geoid; selectedPropertyId = null;
+    mapInventory = "areas"; document.querySelector("#mapInventorySelect").value = "areas";
+    selectView("discover"); renderAll(); status.hidden = true;
+    if (locationMap) locationMap.flyTo({center:[result.location.longitude, result.location.latitude], zoom:13});
+  } catch (error) {
+    if (source === dashboard && ticket === placeLookupId) {status.hidden = false; status.textContent = error.message;}
+  }
+}
+
 function renderConceptSuggestions(input) {
   if (activeConceptInput && activeConceptInput !== input) closeConceptSuggestions();
   activeConceptInput = input;
   const list = document.querySelector(`#${input.getAttribute("aria-controls")}`);
   const query = normalizeConceptText(input.value);
+  if (input.id === "searchInput") {
+    ++placeLookupId;
+    if (dashboard && query.length >= 2 && !profileAreasResolved) {
+      profileAreas().then(() => {
+        if (document.activeElement === input && normalizeConceptText(input.value) === query) renderConceptSuggestions(input);
+      }).catch(() => {});
+    }
+  }
+  const areaRows = input.id === "searchInput" && profileAreasResolved
+    ? profileAreasResolved.map(row => ({id:row.geoid, name:row.name, borough:row.borough})) : dashboard ? allLocations() : [];
   const locations = input.id === "searchInput" && dashboard && query.length >= 2
-    ? allLocations().filter(row => normalizeConceptText(`${row.name} ${row.borough}`).includes(query))
+    ? areaRows.filter(row => (!state.preferredArea || row.borough === state.preferredArea) && normalizeConceptText(`${row.id} ${row.name} ${row.borough}`).includes(query))
       .slice(0, 5).map(row => ({kind: "location", id: row.id, title: `${row.name} · ${row.borough}`}))
     : [];
   const properties = input.id === "searchInput" && dashboard && query.length >= 2
@@ -855,6 +923,7 @@ function renderConceptSuggestions(input) {
 
 function conceptParams() {
   const params = new URLSearchParams({
+    assessment_mode: window.GROUNDWORK_ASSESSMENT_MODE || "research",
     concept_name: conceptName(),
     profile: state.profile,
     rent_cap: String(state.rentCap),
@@ -893,21 +962,21 @@ async function loadDashboard() {
   const params = conceptParams();
   params.set("view", "summary");
   if (selectedId) params.set("detail_id", selectedId);
-  const restoredPropertyId = selectedPropertyId || currentPlan().selected_property_id;
+  const restoredPropertyId = selectedPropertyId || (!selectedId ? currentPlan().selected_property_id : null);
   if (restoredPropertyId) params.set("detail_property_id", restoredPropertyId);
   try {
     const response = await fetch(`/api/dashboard?${params}`, {signal:controller.signal});
-    if (!response.ok) throw new Error("Dashboard request failed");
     const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Dashboard request failed");
     if (currentRequest !== requestId) return false;
     if (!result.locations?.length) {
-      status.textContent = "No Locations Found. Update Your Search Brief.";
+      status.textContent = result.error || "No Locations Found. Update Your Search Brief.";
       document.querySelector(".workspace").classList.add("has-no-results");
       return false;
     }
     Object.defineProperty(result, "_detailQuery", {value:params.toString()});
     dashboard = result;
-    if (!selectedPropertyId) selectedPropertyId = currentPlan().selected_property_id || null;
+    if (!selectedPropertyId && !selectedId) selectedPropertyId = currentPlan().selected_property_id || null;
     if (!(dashboard.properties || []).some(row => row.id === selectedPropertyId)) selectedPropertyId = null;
     updateHuffAvailability();
     hexCache.clear();
@@ -921,7 +990,7 @@ async function loadDashboard() {
     document.querySelector(".workspace").classList.remove("has-no-results");
     const restoredProperty = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
     selectedId = restoredProperty?.location_id || selectedId || dashboard.selected;
-    if (mapInventory === "properties" && !selectedPropertyId) {
+    if (mapInventory === "properties" && !selectedPropertyId && !params.has("detail_id")) {
       const property = (dashboard.properties || []).find(row => row.lead_type === "synthetic");
       if (property) { selectedPropertyId = property.id; selectedId = property.location_id; }
     }
@@ -938,7 +1007,7 @@ async function loadDashboard() {
   } catch (error) {
     if (controller.signal.aborted) return false;
     if (currentRequest === requestId) {
-      status.textContent = "Unable To Update Locations. Select Refresh To Retry.";
+      status.textContent = error.message || "Unable To Update Locations. Select Refresh To Retry.";
       document.querySelector(".workspace").classList.add("has-no-results");
     }
     return false;
@@ -956,7 +1025,7 @@ function scheduleDashboardLoad() {
 }
 
 async function loadLocationDetails(source, id, signal = dashboardController?.signal) {
-  const groups = [source.locations, source.saved_locations || [], source.property_locations || []];
+  const groups = [source.locations, source.saved_locations || [], source.property_locations || [], source.explored_locations || []];
   const row = groups.flat().find(item => item.id === id);
   if (!row || row._details_loaded !== false) return;
   if (!locationDetailRequests.has(source)) locationDetailRequests.set(source, new Map());
@@ -999,7 +1068,7 @@ function hydrateSelectedLocation() {
 function allLocations() {
   const rows = [...dashboard.locations];
   const existing = new Set(rows.map(row => row.id));
-  for (const row of [...(dashboard.saved_locations || []), ...(dashboard.property_locations || [])]) {
+  for (const row of [...(dashboard.saved_locations || []), ...(dashboard.property_locations || []), ...(dashboard.explored_locations || [])]) {
     if (!existing.has(row.id)) { rows.push(row); existing.add(row.id); }
   }
   return rows;
@@ -1859,7 +1928,7 @@ function renderIntel() {
     focusPropertyOnMap(property);
   });
   document.querySelector("#selectedName").textContent = location.name;
-  document.querySelector("#selectedMeta").textContent = `${location.borough} · ${titleCase(location.archetype)}`;
+  document.querySelector("#selectedMeta").textContent = `${location.borough} · ${titleCase(location.archetype)}${location.ranking_components?.has_estimated_components ? " · Estimated inputs" : ""}`;
   document.querySelector("#selectedScore").textContent = displayNumber(location.opportunity);
   document.querySelector("#scoreOrb").style.background = `conic-gradient(${colorFor(location.opportunity, "opportunity")} 0 ${location.opportunity}%, rgba(33,54,77,.95) ${location.opportunity}% 100%)`;
   document.querySelector("#confidencePill").textContent = `${location.confidence_score}% evidence strength`;
@@ -1875,7 +1944,7 @@ function renderIntel() {
     {label: ranking.target === "archive_persistence_proxy" ? "Archive-Proxy Percentile" : "Survival Percentile", score: Math.round(100 * ranking.survival_percentile)},
     ranking.general_fit_index != null
       ? {label: "General Location Fit", score: ranking.general_fit_index}
-      : {label: "H3 Cuisine Supply", score: Math.round(100 * ranking.cuisine_gap)},
+      : {label: ranking.cuisine_scope === "general_restaurant_density" ? "General Restaurant Density" : "H3 Cuisine Supply", score: Math.round(100 * ranking.cuisine_gap)},
   ] : location.score_components.filter((component) => component.coverage > 0);
   if (!scoreSignals.length) scoreSignals.push({label: "Insufficient Evidence", score: 0});
   document.querySelector("#barStack").innerHTML = [...scoreSignals].sort((a, b) => b.score - a.score).slice(0, 3).map((component) => `
@@ -2006,6 +2075,21 @@ function locationComparisonMarkup(location) {
     </div><details class="comparison-method"><summary>${displayNumber(comparison.count)} comparable tracts · How this comparison works</summary><p>${displayNumber(comparison.eligible_count)} eligible tracts. ${escapeHtml(comparison.definition)}</p></details></section>`;
 }
 
+function modelEvidenceMarkup(location) {
+  const decision = location.model_assessment;
+  if (!decision) return "";
+  const ranking = location.ranking_components || {};
+  const support = location.concept_evidence?.support || {};
+  const references = [["Archive-proxy component", ranking.survival_reference_evidence], ["Cuisine-gap component", ranking.gap_reference_evidence]].filter(([,value]) => value);
+  return `<details class="factor-details"><summary>Data support and fallback sources${references.length ? " · estimated inputs" : ""}</summary>
+    <p>${references.length ? "The 60/40 score includes reference-area estimates. Borrowed evidence is not a direct observation for this tract." : "The existing 60/40 score uses the available model components. The score is a relative index, not a probability of business success."}</p>
+    ${references.map(([label,source]) => `<div class="intelligence-row"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(titleCase(source.scope))} · ${source.reference_count} references<small>${source.small_sample ? "Very limited sample · " : ""}${source.nearest_reference_miles == null ? "Distance unavailable" : `Nearest reference ${source.nearest_reference_miles} miles`} · median of available references</small></dd></div>`).join("")}
+    ${ranking.cuisine_scope === "general_restaurant_density" ? "<p>The 40% gap component uses all-cuisine restaurant density because a dedicated cuisine surface is unavailable.</p>" : ""}
+    <p>Recorded local restaurant inventory: ${displayNumber(support.local_inventory_records)}. Cuisine-label coverage: ${Math.round((support.label_coverage || 0)*100)}%. Competition context: ${escapeHtml((support.reference_scope || "unavailable").replaceAll("_", " "))}.</p>
+    ${decision.small_sample ? `<p>Only ${decision.comparison_areas} areas have scores in this comparison. Treat the relative ordering as provisional.</p>` : ""}
+    <p>Available restaurant records do not measure customer demand or verify current property availability.</p></details>`;
+}
+
 function renderMarketProfile() {
   if (selectedLocation()._details_loaded === false) { hydrateSelectedLocation(); return; }
   const location = selectedLocation(), profile = location.market_profile || {};
@@ -2024,7 +2108,8 @@ function renderMarketProfile() {
       <div><span class="eyebrow">${escapeHtml(location.borough)} · ${escapeHtml(profile.neighborhood || "Tract assessment")}</span><h2>${escapeHtml(location.name)}</h2><p>${escapeHtml(location.recommendation || "Review the available evidence before shortlisting this area.")}</p><div class="hero-evidence"><span>${assessmentBasis(location)}</span><span><b>${location.confidence_score}%</b> evidence strength</span></div></div>
       <div class="hero-score"><strong>${location.opportunity}</strong><span>/ 100</span><small>Location score</small></div>
     </article>
-    ${location.ranking_components ? `<section class="profile-section"><div class="card-heading"><h3>Two-stage model</h3><span>60% / 40%</span></div><p>${location.ranking_components.general_fit_index != null ? "Archive-persistence percentile / general location fit" : "Archive-persistence percentile / H3 cuisine gap"} · not a survival probability</p><dl>${row("Three-year archive-persistence proxy", location.survival?.status === "available" ? `${(100 * location.survival.probability).toFixed(1)}%` : "Unavailable", "Experimental archive-disappearance estimate; not verified business survival")}</dl></section>` : ""}
+    ${location.ranking_components ? `<section class="profile-section"><div class="card-heading"><h3>Two-stage model</h3><span>60% / 40%</span></div><p>${location.ranking_components.general_fit_index != null ? "Archive-persistence percentile / general location fit" : location.ranking_components.cuisine_scope === "general_restaurant_density" ? "Archive-persistence percentile / all-cuisine restaurant density gap" : "Archive-persistence percentile / H3 cuisine gap"} · not a survival probability</p><dl>${row("Three-year archive-persistence proxy", location.survival?.status === "available" ? `${(100 * location.survival.probability).toFixed(1)}%` : "Unavailable", "Experimental archive-disappearance estimate; not verified business survival")}</dl></section>` : ""}
+    ${modelEvidenceMarkup(location)}
     ${locationComparisonMarkup(location)}
     <section class="profile-section"><div class="section-intro"><h3>${modelRanking ? "Area context" : "What shapes this recommendation"}</h3><p>${modelRanking ? "Screening factors provide context; the two-stage model above determines the ranking." : "Compare the strongest available screening factor with the area’s main constraint."}</p></div><div class="factor-pair">${factor(factors[0],"strength")}${factor(factors.length > 1 ? factors[factors.length-1] : null,"tradeoff")}</div>
       <details class="factor-details"><summary>All scoring factors & evidence coverage</summary><div class="comparison-scroll"><table class="intelligence-table"><thead><tr><th>Factor</th><th>Relative score</th><th>Coverage</th></tr></thead><tbody>${location.score_components.map(item => `<tr><th scope="row">${escapeHtml(item.label)}<small>${escapeHtml(item.description || "")}</small></th><td>${item.coverage > 0 ? score(item.score) : "Unavailable"}</td><td>${item.coverage}%</td></tr>`).join("")}</tbody></table></div></details>
@@ -3788,6 +3873,9 @@ document.querySelectorAll("#searchInput").forEach(input => {
     if (event.key === "Escape") {
       closeConceptSuggestions();
       return;
+    }
+    if (input.id === "searchInput" && event.key === "Enter" && !visibleSuggestions.length && input.value.trim()) {
+      event.preventDefault(); presentPlaceAssessment(input.value.trim()); return;
     }
     if (activeConceptInput !== input || !visibleSuggestions.length) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {

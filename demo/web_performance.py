@@ -26,7 +26,7 @@ def dashboard_summary(payload, args):
         fields = {"id", "geoid", "name", "borough", "latitude", "longitude", "opportunity",
                   "archetype", "confidence_score", "inverse_walkability", "activity", "customer",
                   "transit", "walkability", "competition", "whitespace", "cost", "business_draw",
-                  "business_draw_coverage", "rent", "rent_label", "sqft", "x", "y"}
+                  "business_draw_coverage", "rent", "rent_label", "sqft", "x", "y", "has_estimated_components"}
         return {**{key: value for key, value in row.items() if key in fields},
                 "market_profile": {key: value for key, value in row.get("market_profile", {}).items()
                                    if key in {"active_restaurants", "population", "jobs"}},
@@ -54,6 +54,7 @@ def dashboard_summary(payload, args):
     return {**payload,
             "locations": [location(row) for row in payload["locations"]],
             "saved_locations": [location(row) for row in payload["saved_locations"]],
+            "explored_locations": [location(row) for row in payload.get("explored_locations", [])],
             "property_locations": [location(row) for row in payload["property_locations"] if row["id"] not in known],
             "properties": [property_row(row) for row in payload["properties"]],
             "transport": "summary-v1"}

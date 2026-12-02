@@ -191,6 +191,7 @@ def test_dashboard_access_snapshot_does_not_fill_ranks_with_missing_scores(monke
     config = tmp_path / 'screening.json'
     config.write_text('{}')
     monkeypatch.setitem(module.app.config, 'SURVIVAL_CONFIG', str(config))
+    monkeypatch.setitem(module.app.config, 'ASSESSMENT_MODE', 'screening')
     monkeypatch.setattr(module, 'integrated_package', lambda: {'data_release': 'Example release', 'release_id': 'v1'})
     monkeypatch.setattr(module, 'rank_locations', lambda *args, **kwargs: (
         [{'id': 'scored', 'inverse_walkability': 75}, {'id': 'unscored', 'inverse_walkability': None}],

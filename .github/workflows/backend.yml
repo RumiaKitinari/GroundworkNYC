@@ -37,6 +37,7 @@ jobs:
           demo/test_dashboard_summaries.py demo/test_menu_catalog.py
           demo/test_advisor_chat.py demo/test_site_advisor.py demo/test_decision_lab.py
           demo/test_web_performance.py demo/test_entry.py
+          demo/test_model_base_cases.py demo/test_evidence_policy.py
         env:
           PYTHONPATH: demo
       - run: npm ci --prefix backend/browser

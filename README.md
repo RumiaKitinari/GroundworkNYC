@@ -25,6 +25,8 @@ Location scores are screening indicators; synthetic property scenarios are not r
 
 This checkout preserves the four-predictor XGBoost archive-disappearance proxy and original price-independent H3 cuisine gap, combined 60/40. Property budgets remain separate filters. The approximately 0.545 concordance is not validation against verified restaurant lifespans. See [model release notes](demo/model_assets/archive_proxy_v1/README.md) and [saved research results](reports/2026-11-02-model-results/README.md).
 
+For the fixed 60/40 model, reference-based missing-data estimates, case coverage and Friday release checks, see [model base cases](docs/MODEL_BASE_CASES_2026-12-02.md).
+
 ## Getting Started
 
 Use Python 3.11 and install the team data package. Set `GROUNDWORK_DATA_DIR` to its integrated release directory, or place it at `data/integrated/current`. See [local setup](demo/OTIS_LOCAL_SETUP.md) for package requirements.

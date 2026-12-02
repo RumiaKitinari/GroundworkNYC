@@ -51,3 +51,9 @@ test('optional charts load once and a failed download can be retried',async()=>{
   context.window.Chart=function Chart(){};scripts[1].onload();await retry;
   assert.equal(await vm.runInContext('ensureCharts()',context),context.window.Chart);
 });
+
+test('searched areas outside the displayed shortlist remain selectable without duplicating rows',()=>{
+  const context=vm.createContext({dashboard:{locations:[{id:'top'}],saved_locations:[],property_locations:[{id:'property-area'}],explored_locations:[{id:'searched'},{id:'top'}]}});
+  vm.runInContext(source.slice(source.indexOf('function allLocations('),source.indexOf('function selectedLocation(')),context);
+  assert.deepEqual(Array.from(vm.runInContext('allLocations().map(row=>row.id)',context)),['top','property-area','searched']);
+});

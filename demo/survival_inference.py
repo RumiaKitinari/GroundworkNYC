@@ -91,7 +91,8 @@ class TemporalSurvivalInference:
             return {}
         baselines = pd.DataFrame([{"geoid": str(r["geoid"]), "open_date": self.prediction_date} for r in rows])
         features, provenance = build_historical_features(baselines, self.snapshots)
-        usable = features.notna().any(axis=1)
+        features = features.replace([np.inf, -np.inf], np.nan)
+        usable = features.notna().mean(axis=1) >= THRESHOLDS["minimum_model_feature_coverage"]
         predictions = {}
         if not usable.any():
             return predictions
@@ -189,7 +190,7 @@ def _gap_table(path, signature):
     return table
 
 
-def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, prediction_cache=None):
+def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, prediction_cache=None, reference_tracts=None):
     """Attach batch inference; blend only with available actual res-9 gap data.
 
     Existing screening components remain contextual diagnostics. Separate fields
@@ -212,9 +213,17 @@ def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, pred
                 prediction_cache[key] = engine.predict(tracts)
             predictions = prediction_cache[key]
         if status.get("source_type") == "audited_archive_proxy_aft":
+            if reference_tracts is not None and any(str(row['geoid']) not in predictions for row in locations):
+                key = (engine, tuple(row['geoid'] for row in reference_tracts))
+                if prediction_cache is not None:
+                    if key not in prediction_cache:
+                        prediction_cache[key] = engine.predict(reference_tracts)
+                    predictions = prediction_cache[key]
+                else:
+                    predictions = engine.predict(reference_tracts)
             from research_pipeline import rank
             return rank(locations, predictions, status, cuisine, options(config_path)["cuisine_scores"],
-                        engine.paths.get("general_cuisine_scores"))
+                        engine.paths.get("general_cuisine_scores"), reference_tracts=reference_tracts)
         for row in locations:
             row["survival"] = predictions.get(row["geoid"], {"status": "missing_historical_features", "probability": None})
         if status.get("source_type") == "atharv_tract_export":

@@ -39,12 +39,14 @@ from site_advisor import build_evidence, compare_rankings, evidence_version, pub
 
 
 from web_performance import dashboard_summary, install_http_performance
+from model_reliability import AssessmentDataError, valid_master_rows, assessment_contract
 
 
 app = Flask(__name__)
 install_http_performance(app)
 app.config["SURVIVAL_CONFIG"] = os.environ.get("GROUNDWORK_SURVIVAL_CONFIG", str(DEFAULT_CONFIG))
 app.config["CUSTOMER_ACCESS_CONFIG"] = str(DEFAULT_ACCESS_CONFIG)
+app.config["ASSESSMENT_MODE"] = os.environ.get("GROUNDWORK_ASSESSMENT_MODE", "research")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INSTANCE_DIR = PROJECT_ROOT / "instance"
@@ -57,6 +59,27 @@ if not SECRET_PATH.exists():
 app.secret_key = os.environ.get("GROUNDWORK_SECRET_KEY") or SECRET_PATH.read_text().strip()
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 ACCOUNTS_PATH = INSTANCE_DIR / "accounts.sqlite3"
+
+
+@app.errorhandler(AssessmentDataError)
+def assessment_data_unavailable(error):
+    return jsonify({"error": str(error), "decision_status": error.code,
+                    "locations": [], "properties": [], "constraints_relaxed": False,
+                    "next_actions": ["install_or_repair_the_integrated_data_package"]}), 503
+
+
+def assessment_mode(args):
+    mode = args.get("assessment_mode", app.config["ASSESSMENT_MODE"])
+    if mode not in {"screening", "research"}:
+        raise ValueError("Choose screening or research assessment mode.")
+    return mode
+
+
+@app.context_processor
+def assessment_template_context():
+    return {"assessment_mode": request.args.get("assessment_mode")
+            if request.args.get("assessment_mode") in {"screening", "research"}
+            else app.config["ASSESSMENT_MODE"]}
 
 
 def account_db():
@@ -297,11 +320,12 @@ def clamp(value: float, low: int = 0, high: int = 100) -> int:
 
 
 def as_float(value: object, default: float = 0.0) -> float:
-    if value in (None, ""):
+    if value in (None, "") or isinstance(value, bool):
         return default
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        value = float(value)
+        return value if math.isfinite(value) else default
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -385,7 +409,15 @@ def _load_integrated_package(directory: Path) -> dict:
         "entities/current_storefronts.csv", "entities/subway_stations_weekly_activity.csv",
         "feature_readiness.csv",
     )]
-    return _read_integrated_package(directory, tuple(file_revision(path) for path in files))
+    revisions = []
+    for index, path in enumerate(files):
+        try:
+            revisions.append(file_revision(path))
+        except OSError:
+            if index == 0:
+                raise AssessmentDataError("dataset_unavailable", "The integrated tract dataset is unavailable.")
+            revisions.append(("unavailable",))
+    return _read_integrated_package(directory, tuple(revisions))
 
 
 def file_revision(path: Path) -> tuple:
@@ -399,9 +431,21 @@ def revision_id(*parts) -> str:
 
 @lru_cache(maxsize=2)
 def _read_integrated_package(directory: Path, revisions: tuple) -> dict:
-    master_rows = read_csv(directory / "master_tract_features.csv")
-    restaurants = read_csv(directory / "entities" / "current_restaurants.csv")
-    sources = read_csv(directory / "source_catalog.csv")
+    try:
+        master_rows = read_csv(directory / "master_tract_features.csv")
+    except (OSError, UnicodeError, csv.Error):
+        raise AssessmentDataError("invalid_dataset", "The tract dataset could not be read.")
+    source_availability = {}
+    def optional_rows(filename):
+        try:
+            rows = read_csv(directory / filename)
+            source_availability[filename] = "available" if rows else "empty"
+            return rows
+        except (OSError, UnicodeError, csv.Error):
+            source_availability[filename] = "unavailable"
+            return []
+    restaurants = optional_rows("entities/current_restaurants.csv")
+    sources = optional_rows("source_catalog.csv")
     eligible_rows = [
         row
         for row in master_rows
@@ -409,6 +453,9 @@ def _read_integrated_package(directory: Path, revisions: tuple) -> dict:
         and row.get("centroid_latitude")
         and row.get("centroid_longitude")
     ]
+    eligible_rows, master_issues = valid_master_rows(eligible_rows)
+    if not eligible_rows:
+        raise AssessmentDataError("no_eligible_tracts", "No valid, evidence-eligible NYC tracts are installed.")
     numeric_columns = [
         "population_density_per_sq_mile",
         "median_household_income_2024",
@@ -452,22 +499,30 @@ def _read_integrated_package(directory: Path, revisions: tuple) -> dict:
     ]
     latitudes = [as_float(row["centroid_latitude"]) for row in eligible_rows]
     longitudes = [as_float(row["centroid_longitude"]) for row in eligible_rows]
+    screening_model = ScreeningModel(eligible_rows, restaurants, reference_tracts=master_rows)
     return {
         "tracts": eligible_rows,
         "percentiles": percentile_maps(eligible_rows, numeric_columns),
-        "storefronts": read_csv(directory / "entities" / "current_storefronts.csv"),
-        "restaurants": restaurants,
-        "subway_stations": read_csv(directory / "entities" / "subway_stations_weekly_activity.csv"),
+        "storefronts": optional_rows("entities/current_storefronts.csv"),
+        "restaurants": screening_model.restaurant_records,
+        "subway_stations": optional_rows("entities/subway_stations_weekly_activity.csv"),
         "subway_dayparts": subway_daypart_profiles(),
         "walking_network": WalkingNetwork(OSM_WALK_NETWORK_PATH),
         "sources": sources,
         "subway_vintage": next((row["vintage"] for row in sources if row.get("source") == "MTA ridership"), "Nearest station · one complete week"),
-        "readiness": read_csv(directory / "feature_readiness.csv"),
+        "readiness": optional_rows("feature_readiness.csv"),
+        "source_availability": source_availability,
+        "data_quality_issues": master_issues,
+        "area_catalog": [{"geoid": str(row.get("geoid") or ""), "name": row.get("nta_name"),
+                          "borough": row.get("borough"), "nta_code": row.get("nta_code"),
+                          "centroid_latitude": row.get("centroid_latitude"),
+                          "centroid_longitude": row.get("centroid_longitude")}
+                         for row in master_rows if len(str(row.get("geoid") or "")) == 11],
         "data_release": directory.name,
         "release_id": revision_id(str(directory), revisions, MODEL_VERSION, EVIDENCE_POLICY_VERSION),
         "directory": directory,
         "data_path": str(directory.relative_to(PROJECT_ROOT)) if directory.is_relative_to(PROJECT_ROOT) else f"external/{directory.name}",
-        "screening_model": ScreeningModel(eligible_rows, restaurants),
+        "screening_model": screening_model,
         "bounds": {
             "lat_min": min(latitudes),
             "lat_max": max(latitudes),
@@ -565,6 +620,7 @@ def real_location_from_tract(row: dict, profile: str, rent_cap: int, package: di
     return {
         "id": row["geoid"],
         "geoid": row["geoid"],
+        "nta_code": row.get("nta_code"),
         "name": tract_display_name(row),
         "borough": row.get("borough") or "NYC",
         "latitude": as_float(row.get("centroid_latitude")),
@@ -1094,6 +1150,7 @@ def inherit_model_scores(properties: list[dict], locations: dict) -> list[dict]:
         location = locations[row["geoid"]]
         if location.get("ranking_components", {}).get("target") == "archive_persistence_proxy":
             row.update(ranking_components=location["ranking_components"], survival=location["survival"],
+                       has_estimated_components=location.get("has_estimated_components", False),
                        model_version=location["model_version"], ranking_mode="survival_cuisine_gap",
                        ranking_basis="60% Archive-Proxy Percentile + 40% Cuisine Gap (Tract Context)")
     return properties
@@ -1582,14 +1639,14 @@ def location_competition(geoid: str):
     counts = {}
     restaurants = []
     for row in eligible:
-        classification = (row.get("cuisine_description") or "").strip() or "Unclassified"
+        classification = (row.get("source_cuisine_description", row.get("cuisine_description")) or "").strip() or "Unclassified"
         counts[classification] = counts.get(classification, 0) + 1
         restaurants.append({
             "name": (row.get("dba") or "").strip() or "Unnamed Restaurant",
             "cuisine": classification,
             "address": " ".join(part for part in ((row.get("building") or "").strip(),
                                                       (row.get("street") or "").strip()) if part),
-            "same_cuisine": classification in labels,
+            "same_cuisine": row.get("cuisine_description") in labels,
         })
     restaurants.sort(key=lambda row: (row["name"].casefold(), row["cuisine"].casefold(), row["address"].casefold()))
     return jsonify({
@@ -1776,6 +1833,7 @@ class DashboardInputs:
     borough: str
     sort_by: str
     finance: dict
+    assessment_mode: str = "research"
 
     @property
     def profile(self):
@@ -1801,7 +1859,8 @@ def dashboard_inputs(args):
     if sort_by not in {"opportunity", "inverse_walkability"}:
         raise ValueError("Choose a supported location ranking.")
     finance = operating_scenario(args, rent_cap, concept.average_check, deal_type)
-    return DashboardInputs(resolution, concept, rent_cap, purchase_budget, deal_type, borough, sort_by, finance)
+    return DashboardInputs(resolution, concept, rent_cap, purchase_budget, deal_type, borough, sort_by, finance,
+                           assessment_mode(args))
 
 
 def saved_tract_ids(args):
@@ -1811,16 +1870,25 @@ def saved_tract_ids(args):
 
 def rank_locations(inputs, package, *, with_access=False, prediction_cache=None):
     concept = inputs.concept
-    from research_pipeline import requested
-    research_mode = requested(app.config["SURVIVAL_CONFIG"])
+    research_mode = inputs.assessment_mode == "research"
     ranked_locations = tuned_locations(inputs.profile, inputs.rent_cap, inputs.borough, concept,
                                        limit=None, model_candidates=research_mode, package=package)
     if not ranked_locations:
         return [], {"ranking_mode": "screening", "status": "no_eligible_tracts"}, {"status": "not_assessed"}
-    ranked_locations, survival_status = attach_model(
-        ranked_locations, [row for row in package["tracts"]
-                           if not inputs.borough or row.get("borough") == inputs.borough],
-        concept.cuisine, app.config["SURVIVAL_CONFIG"], prediction_cache=prediction_cache)
+    if inputs.assessment_mode == "research":
+        ranked_locations, survival_status = attach_model(
+            ranked_locations, [row for row in package["tracts"]
+                               if not inputs.borough or row.get("borough") == inputs.borough],
+            concept.cuisine, app.config["SURVIVAL_CONFIG"], prediction_cache=prediction_cache,
+            reference_tracts=package["tracts"])
+    else:
+        survival_status = {"status": "not_used", "ranking_mode": "screening",
+                           "source_type": "evidence_aware_screening", "model_version": MODEL_VERSION,
+                           "assessment_type": "Uncalibrated Screening Index",
+                           "label": "Conservative screening; research predictions are opt-in",
+                           "verified_business_survival": False}
+        for row in ranked_locations:
+            row["survival"] = {"status": "not_used", "probability": None}
     if research_mode and survival_status.get("ranking_mode") != "survival_cuisine_gap":
         return [], survival_status, {"status": "not_assessed"}
     access_status = {"status": "not_assessed"}
@@ -1828,6 +1896,8 @@ def rank_locations(inputs, package, *, with_access=False, prediction_cache=None)
         access_status = attach_access(ranked_locations, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
     for row in ranked_locations:
         attach_runtime_policy(row)
+        row["model_assessment"] = assessment_contract(row, len(ranked_locations))
+        row["model_assessment"]["research_only"] = inputs.assessment_mode == "research"
     if inputs.sort_by == "inverse_walkability" and access_status["status"] == "available":
         ranked_locations.sort(key=lambda row: (row["inverse_walkability"] is not None,
                                                row["inverse_walkability"] or 0), reverse=True)
@@ -1861,8 +1931,7 @@ def _dashboard(args, *, advisor_snapshot=False, detail_geoid=None):
     if detail_geoid and args.get("release_id") and args["release_id"] != package["release_id"]:
         return jsonify({"error": "The data release changed. Refresh the search."}), 409
     ranked_locations, survival_status, access_status = rank_locations(inputs, package, with_access=not advisor_snapshot)
-    from research_pipeline import requested
-    research_mode = requested(app.config["SURVIVAL_CONFIG"])
+    research_mode = inputs.assessment_mode == "research"
     if research_mode and survival_status.get("ranking_mode") != "survival_cuisine_gap":
         return jsonify({"locations": [], "properties": [], "survival_model": survival_status,
                         "decision_status": "two_stage_unavailable", "constraints_relaxed": False,
@@ -1914,6 +1983,8 @@ def _dashboard(args, *, advisor_snapshot=False, detail_geoid=None):
     payload = {
             "locations": locations,
             "saved_locations": saved_locations,
+            "explored_locations": [ranked_lookup[args["detail_id"]]]
+                                  if args.get("detail_id") in ranked_lookup else [],
             "property_locations": property_locations,
             "selected": best["id"],
             "comparison": score_comparison(ranked_locations, borough, sort_by),
@@ -1961,6 +2032,9 @@ def _dashboard(args, *, advisor_snapshot=False, detail_geoid=None):
                 "deal_type": deal_type,
                 "borough": borough or "All NYC",
                 "sort_by": sort_by,
+                "assessment_mode": inputs.assessment_mode,
+                "source_availability": package.get("source_availability", {}),
+                "data_quality_issues": package.get("data_quality_issues", {}),
                 "primary_dataset": f"{package['data_path']}/master_tract_features.csv",
                 "data_release": package["data_release"],
                 "release_id": package["release_id"],
@@ -2510,6 +2584,8 @@ def site_advisor_chat_api():
                     answer = (f"{area['scored_count']} of {area['matched_count']} matched tracts in {area['label']} have a score. "
                               f"{example}{answer}")
         if intent in {"recommend", "what_if"} and cards:
+            if any(row.get("has_estimated_components") for row in focus):
+                answer += " Some shown 60/40 scores use labeled neighborhood, borough or city component estimates. Review the reference counts and verify local evidence."
             if inputs.concept.cuisine != "any" and any(
                     row.get("assessment_policy", {}).get("cuisine_mode") != "cuisine_supply_supported" for row in focus):
                 answer += " These areas have limited cuisine-specific evidence. Confirm local customer fit for this concept."
@@ -2544,6 +2620,44 @@ def site_advisor_chat_api():
 @app.get("/api/assessment-policy")
 def assessment_policy_api():
     return jsonify(evidence_catalog())
+
+
+@app.post("/api/model/assess")
+def model_assessment_api():
+    from model_assessment import assess, AssessmentInputError
+    if not request.is_json:
+        return jsonify({"error": "Send a JSON concept and location."}), 415
+    if request.content_length is not None and request.content_length > 20_000:
+        return jsonify({"error": "The assessment request is too large."}), 413
+    try:
+        result, status = assess(request.get_json(silent=True), integrated_package, dashboard_inputs, rank_locations)
+        return jsonify(result), status
+    except AssessmentInputError as error:
+        return jsonify({"error": str(error), "decision_status": error.code, "choices": error.choices,
+                        "score": None, "locations": [], "constraints_relaxed": False}), error.status
+
+
+@app.get("/api/models/readiness")
+def model_readiness_api():
+    from model_reliability import VERSION
+    from werkzeug.datastructures import MultiDict
+    package = integrated_package()
+    _, model = model_state(app.config["SURVIVAL_CONFIG"])
+    probe, probe_status, _ = rank_locations(dashboard_inputs(MultiDict({"assessment_mode": "research"})), package)
+    return jsonify({"policy_version": VERSION, "default_assessment_mode": app.config["ASSESSMENT_MODE"],
+                    "ranking_weights": {"survival": .6, "cuisine_gap": .4},
+                    "model_status": model.get("status"), "model_version": model.get("model_version"),
+                    "operational_score_available": bool(probe) and probe_status.get("ranking_mode") == "survival_cuisine_gap",
+                    "scorable_tracts": len(probe),
+                    "estimated_component_tracts": sum(row.get("has_estimated_components", False) for row in probe),
+                    "validated_business_survival_model": False,
+                    "research_only": model.get("local_research_only", True),
+                    "eligible_tracts": len(package["tracts"]), "data_release": package["data_release"],
+                    "source_availability": package.get("source_availability", {}),
+                    "data_quality_issues": package.get("data_quality_issues", {}),
+                    "restaurant_identity_issues": package["screening_model"].inventory_issues,
+                    "case_policy": evidence_catalog()["cases"],
+                    "external_model_handoff": "Atharv code, notes and artifact validation remain required before adopting a replacement model."})
 
 
 @app.get("/api/models/survival")
@@ -2581,7 +2695,8 @@ def cached_hex_surface(directory: Path, concept: Concept, profile: str, borough:
         package = {**package, "customer_access_scores": {row["geoid"]: row.get("customer_access", {}) for row in access_rows}}
     if model_signature and metric in {"location_score", "market_gap"}:
         rows = tuned_locations(profile, 18000, borough, concept, limit=None, model_candidates=True)
-        rows, status = attach_model(rows, package["tracts"], concept.cuisine, app.config["SURVIVAL_CONFIG"])
+        rows, status = attach_model(rows, package["tracts"], concept.cuisine, app.config["SURVIVAL_CONFIG"],
+                                    reference_tracts=package["tracts"])
         package = {**package, "model_location_scores": {row["geoid"]: row for row in rows}}
     return concept_surface(package, directory, concept, profile,
                            PROFILE_WEIGHTS.get(profile, PROFILE_WEIGHTS["restaurant"]), borough,
@@ -2591,6 +2706,7 @@ def cached_hex_surface(directory: Path, concept: Concept, profile: str, borough:
 @app.get("/api/hex-demand")
 def hex_demand():
     try:
+        mode = assessment_mode(request.args)
         level = request.args.get("level", "sector")
         if level not in {"sector", "cell", "fine"}:
             raise ValueError("Choose sector, cell or fine detail.")
@@ -2608,9 +2724,8 @@ def hex_demand():
     package = integrated_package()
     directory = integrated_directory()
     cell_resolution = 9 if level == "fine" else 8
-    from research_pipeline import requested
     model_signature = None
-    if requested(app.config["SURVIVAL_CONFIG"]) and metric in {"location_score", "market_gap"}:
+    if mode == "research" and metric in {"location_score", "market_gap"}:
         _, model_status = model_state(app.config["SURVIVAL_CONFIG"])
         if model_status["status"] != "available":
             return jsonify({"error": "Two-stage model surface unavailable.", "status": "unavailable"}), 503

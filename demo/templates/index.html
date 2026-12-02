@@ -674,7 +674,7 @@
     </section>
 
     <form id="logoutForm" method="post" action="{{ url_for('auth_action', action='logout') }}" hidden><input type="hidden" name="csrf_token" value="{{ csrf }}" /></form>
-    <script>window.GROUNDWORK_MENU_OWNER = {{ (email or 'guest')|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }};</script>
+    <script>window.GROUNDWORK_MENU_OWNER = {{ (email or 'guest')|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }}; window.GROUNDWORK_ASSESSMENT_MODE = {{ (assessment_mode|default('research'))|tojson }};</script>
     <script src="{{ asset_url('vendor/maplibre/maplibre-gl.js') }}"></script>
     <script>window.GROUNDWORK_CHART_URL = {{ asset_url('vendor/chartjs/chart.umd.js')|tojson }};</script>
     <script src="{{ asset_url('js/runtime.js') }}"></script>

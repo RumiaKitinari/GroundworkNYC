@@ -3,6 +3,7 @@
 This adapter does not satisfy or bypass the verified-lifespan training contract.
 It exposes a separately labeled research endpoint using existing frozen artifacts.
 """
+from bisect import bisect_left, bisect_right
 from datetime import date
 from functools import lru_cache
 import hashlib
@@ -83,9 +84,12 @@ class ResearchAFT:
         if baselines.empty:
             return {}
         features, provenance = build_historical_features(baselines, self.snapshots)
+        features = features.replace([np.inf, -np.inf], np.nan)
         usable = features.notna().mean(axis=1) >= .75
+        if not usable.any():
+            return {}
         matrix = xgb.DMatrix(features.loc[usable].to_numpy(float), feature_names=self.columns)
-        values = survival_prob(self.booster.predict(matrix), 3., 1.) if usable.any() else []
+        values = survival_prob(self.booster.predict(matrix), 3., 1.)
         output = {}
         for index, value in zip(features.index[usable], values):
             if not np.isfinite(value) or not 0 <= value <= 1:
@@ -114,10 +118,16 @@ def state(bundle_path, prediction_date=None):
     bundle = json.loads(path.read_text())
     paths = [path] + [resolve(item['path']) for item in bundle['sources'].values()]
     paths += [resolve(p) for p in bundle['snapshots']]
-    signature = tuple((str(p.resolve()), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
+    data_dir = resolve(bundle.get('data_dir', 'data'))
+    for manifest in bundle['snapshots']:
+        content = json.loads(resolve(manifest).read_text())
+        paths.extend(data_dir / item['path'] for item in content.get('snapshots', []))
+    signature = tuple((str(p.resolve()), p.stat().st_mtime_ns, p.stat().st_size,
+                       p.stat().st_ino, p.stat().st_ctime_ns) for p in dict.fromkeys(paths))
     engine = _load(str(path.resolve()), prediction_date, signature)
     return engine, {'status': 'available', 'source_type': 'audited_archive_proxy_aft',
         'model_version': engine.model_id, 'label': 'Two-stage research pipeline connected',
+        'artifact_id': hashlib.sha256(repr((prediction_date, signature)).encode()).hexdigest(),
         'ranking_mode': 'survival_cuisine_gap', 'horizon_years': 3,
         'assessment_type': 'Experimental archive-proxy / cuisine-gap ranking',
         'local_research_only': True, 'verified_business_survival': False,
@@ -127,7 +137,7 @@ def state(bundle_path, prediction_date=None):
                        'Properties inherit tract-level context, not verified storefront survival.']}
 
 
-def rank(locations, predictions, status, cuisine, gap_path, general_gap_path=None):
+def rank(locations, predictions, status, cuisine, gap_path, general_gap_path=None, reference_tracts=None):
     import h3
     import pandas as pd
     from survival_inference import CUISINE_LABELS, _gap_table
@@ -145,26 +155,97 @@ def rank(locations, predictions, status, cuisine, gap_path, general_gap_path=Non
                       cuisine_scope_reason='No selected cuisine or no dedicated supported surface; no cuisine was fabricated.')
     else:
         status['cuisine_scope'] = 'selected_cuisine_density'
-    eligible = [row for row in locations if str(row['geoid']) in predictions]
-    percentiles = pd.Series([predictions[str(row['geoid'])]['probability'] for row in eligible]).rank(pct=True)
-    for i, row in enumerate(eligible):
-        cell = h3.latlng_to_cell(float(row['latitude']), float(row['longitude']), 9)
-        gap = table.get((cell, label), 0.)
+    footprint = {cell for cell, _ in table}
+    if general_gap_path is not None:
+        general = Path(general_gap_path)
+        footprint.update(cell for cell, _ in _gap_table(str(general.resolve()),
+                         (general.stat().st_mtime_ns, general.stat().st_size)))
+    from component_backfill import borrow_component, numeric
+    metadata = {str(row['geoid']): row for row in (reference_tracts or locations)}
+    observed = {str(key): value for key, value in predictions.items()
+                if value.get('status') == 'available' and numeric(value.get('probability'))
+                and 0 <= value['probability'] <= 1 and not value.get('is_imputed')}
+    eligible = [row for row in locations if str(row['geoid']) in observed]
+    percentiles = pd.Series([observed[str(row['geoid'])]['probability'] for row in eligible]).rank(pct=True)
+    percentile_lookup = {str(row['geoid']): float(value) for row, value in zip(eligible, percentiles)}
+    reference_values = sorted(observed[str(row['geoid'])]['probability'] for row in eligible)
+    if not reference_values:
+        reference_values = sorted(value['probability'] for value in observed.values())
+    survival_references = [{**metadata[geoid], 'value': prediction['probability']}
+                           for geoid, prediction in observed.items() if geoid in metadata]
+    def cell_for(row):
+        try:
+            return h3.latlng_to_cell(float(row.get('latitude', row.get('centroid_latitude'))),
+                                    float(row.get('longitude', row.get('centroid_longitude'))), 9)
+        except (ValueError, TypeError, OverflowError):
+            return None
+    target_cells = {str(row['geoid']): cell_for(row) for row in locations}
+    gap_references = []
+    if any(cell not in footprint for cell in target_cells.values()):
+        for geoid, row in metadata.items():
+            cell = cell_for(row)
+            if cell in footprint:
+                gap_references.append({**row, 'value': table.get((cell, label), 0.), 'reference_id': cell})
+    ranked = []
+    missing_gap = missing_history = borrowed_gap = borrowed_history = 0
+    for row in locations:
+        geoid = str(row['geoid'])
+        target = {**metadata.get(geoid, {}), **row}
+        prediction = observed.get(geoid)
+        if prediction is None:
+            source = borrow_component(target, survival_references)
+            if source is None or not reference_values:
+                missing_history += 1
+                continue
+            prediction = {'status': 'available', 'probability': source['value'], 'is_imputed': True,
+                          'horizon_years': 3, 'model_version': status['model_version'],
+                          'target': 'archive_persistence_proxy', 'verified_business_survival': False,
+                          'assessment_type': 'Borrowed archive-proxy component estimate',
+                          'feature_coverage': 0., 'features': {}, 'provenance': [], 'reference_evidence': source}
+        cell = target_cells[geoid]
+        gap_evidence = None
+        if cell in footprint:
+            gap = table.get((cell, label), 0.)
+        else:
+            gap_evidence = borrow_component(target, gap_references)
+            if gap_evidence is None:
+                missing_gap += 1
+                continue
+            gap_evidence.update(cuisine=label, component='cuisine_gap')
+            gap = gap_evidence['value']
+            borrowed_gap += 1
+        probability = prediction['probability']
+        percentile = percentile_lookup.get(geoid)
+        if percentile is None:
+            percentile = (bisect_left(reference_values, probability) + bisect_right(reference_values, probability)) / (2 * len(reference_values))
         row['screening_opportunity'] = row['opportunity']
-        row['survival'] = predictions[str(row['geoid'])]
-        row['opportunity'] = round(100 * (.6 * float(percentiles.iloc[i]) + .4 * gap), 2)
+        row['survival'] = prediction
+        row['opportunity'] = round(100 * (.6 * percentile + .4 * gap), 2)
         row['model_version'] = status['model_version']
-        row['ranking_components'] = {'survival_percentile': float(percentiles.iloc[i]),
+        row['ranking_components'] = {'survival_percentile': percentile,
             'cuisine_gap': gap, 'weights': {'survival': .6, 'cuisine_gap': .4},
             'h3_resolution': 9, 'cuisine': label, 'target': 'archive_persistence_proxy',
             'guest_price_used': False, 'requested_cuisine': cuisine,
             'cuisine_scope': status['cuisine_scope']}
+        if gap_evidence is not None:
+            row['ranking_components']['gap_reference_evidence'] = gap_evidence
+        if prediction.get('is_imputed'):
+            row['ranking_components']['survival_reference_evidence'] = prediction['reference_evidence']
+        estimated = bool(gap_evidence or prediction.get('is_imputed'))
+        row['has_estimated_components'] = estimated
+        row['ranking_components']['has_estimated_components'] = estimated
         row['assessment_policy']['screening_recommendation_eligible'] = row['assessment_policy']['recommendation_eligible']
         row['assessment_policy']['recommendation_eligible'] = True
         row['assessment_policy']['ranking_basis'] = 'Audited archive proxy and original cuisine gap'
-        row['recommendation'] = 'Compare the archive-proxy percentile and cuisine gap; review property suitability.'
+        row['recommendation'] = ('60/40 score includes clearly labeled broader-area component estimates; verify local evidence.'
+                                 if estimated else 'Compare the archive-proxy percentile and cuisine gap; review property suitability.')
+        ranked.append(row)
+        borrowed_history += int(bool(prediction.get('is_imputed')))
     status.update(ranking_mode='survival_cuisine_gap', ranking_weights={'survival': .6, 'cuisine_gap': .4},
         ranking_method='60% Archive-Proxy Percentile + 40% H3 Cuisine Gap',
         ranking_scope='Eligible tract screening points in the selected geography; properties inherit tract scores',
-        eligible_tracts=len(eligible), excluded_tracts=len(locations) - len(eligible))
-    return sorted(eligible, key=lambda row: (-row['opportunity'], row['geoid'])), status
+        eligible_tracts=len(ranked), excluded_tracts=len(locations) - len(ranked),
+        missing_historical_tracts=missing_history, missing_gap_tracts=missing_gap,
+        borrowed_historical_tracts=borrowed_history, borrowed_gap_tracts=borrowed_gap,
+        percentile_reference_tracts=len(eligible), backfill_uses_observed_references_only=True)
+    return sorted(ranked, key=lambda row: (-row['opportunity'], row['geoid'])), status

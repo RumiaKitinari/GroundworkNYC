@@ -39,7 +39,7 @@ function renderModelOutputSummary() {
   const prediction=selectedLocation().survival;
   const usable=prediction?.status === "available" && Number.isFinite(prediction.probability);
   target.hidden=!usable;
-  target.innerHTML=usable ? `<div class="view-heading"><h3>${prediction.source_type === "atharv_tract_export" ? "Archive-Proxy Survival Estimate" : "Experimental Survival Estimate"}</h3><strong>${(prediction.probability*100).toFixed(1)}%</strong></div><small>Three-Year Horizon · ${escapeHtml(prediction.model_version)} · ${prediction.source_type === "atharv_tract_export" ? "Archive Disappearance Proxy; Not Verified Closure" : "Research Estimate; Not A Verified Success Forecast"}</small>` : "";
+  target.innerHTML=usable ? `<div class="view-heading"><h3>${prediction.is_imputed ? "Reference-Area Proxy Estimate" : prediction.source_type === "atharv_tract_export" ? "Archive-Proxy Survival Estimate" : "Experimental Survival Estimate"}</h3><strong>${(prediction.probability*100).toFixed(1)}%</strong></div><small>Three-Year Horizon · ${escapeHtml(prediction.model_version)} · ${prediction.source_type === "atharv_tract_export" ? "Archive Disappearance Proxy; Not Verified Closure" : "Research Estimate; Not A Verified Success Forecast"}</small>` : "";
 }
 
 function renderTeamExplorers() {

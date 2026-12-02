@@ -43,6 +43,11 @@ class SurvivalDashboardTests(unittest.TestCase):
         package = dict(app.integrated_package())
         tract = dict(package["tracts"][0], geoid="36061000100", borough="Manhattan")
         package["tracts"] = [tract]
+        # Exercise a supported cuisine so this HTTP test retains the required
+        # survival/cuisine-gap basis rather than the optional general-fit blend.
+        from scoring import ScreeningModel
+        from test_scoring import restaurants
+        package["screening_model"] = ScreeningModel([tract], restaurants(tract["geoid"], "Indian", 50))
         with patch.dict(app.app.config, {"SURVIVAL_CONFIG": str(self.config)}), \
                 patch.object(app, "integrated_package", return_value=package), app.app.test_client() as client:
             status = client.get("/api/models/survival")
@@ -74,12 +79,15 @@ class SurvivalDashboardTests(unittest.TestCase):
         self.assertEqual(locations[0]["opportunity"], 23)
         self.assertIsNone(locations[0]["survival"]["probability"])
 
-    def test_missing_model_keeps_screening_and_reports_no_probability(self):
+    def test_missing_model_requires_explicit_screening_and_reports_no_probability(self):
         self.config.write_text(json.dumps({"model_dir": str(self.root / "absent")}))
         with patch.dict(app.app.config, {"SURVIVAL_CONFIG": str(self.config)}), app.app.test_client() as client:
             status = client.get("/api/models/survival")
-            response = client.get("/api/dashboard?borough=Manhattan")
+            strict = client.get("/api/dashboard?borough=Manhattan")
+            response = client.get("/api/dashboard?borough=Manhattan&assessment_mode=screening")
         self.assertEqual(status.json["status"], "awaiting_artifact")
+        self.assertEqual(strict.status_code, 503)
+        self.assertEqual(strict.json["locations"], [])
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["meta"]["assessment_type"], "Uncalibrated Screening Index")
         self.assertIsNone(response.json["locations"][0]["survival"]["probability"])

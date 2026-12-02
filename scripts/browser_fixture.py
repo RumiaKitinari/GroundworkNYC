@@ -36,6 +36,7 @@ if __name__ == '__main__':
         os.environ['GROUNDWORK_DATA_DIR'] = str(data)
         os.environ['GROUNDWORK_SURVIVAL_CONFIG'] = str(data/'screening.json')
         import app as module
+        module.app.config['ASSESSMENT_MODE'] = 'screening'
         module.app.config['CUSTOMER_ACCESS_CONFIG'] = str(data/'absent-access.json')
         module.SYNTHETIC_PROPERTIES_PATH = data/'absent-properties.csv'
         module.LISTINGS_PATH = data/'listings/absent.csv'

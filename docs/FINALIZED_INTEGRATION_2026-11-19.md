@@ -4,6 +4,8 @@ Working checkout: `/Users/otismurray/Desktop/GroundWork`.
 The previous chat path, `/Users/otismurray/Desktop/DS 440`, no longer exists.
 Final integration branch: `finalized/jas-integrated-2026-11-19`.
 
+The [December 2 model hardening record](MODEL_BASE_CASES_2026-12-02.md) covers the later case-handling work and current release.
+
 ## Source decisions
 
 Ran `git fetch --all --prune` against

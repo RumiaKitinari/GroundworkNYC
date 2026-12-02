@@ -1,7 +1,8 @@
 """Shared fallback contracts: evidence strength is not predictive confidence."""
 from math import isfinite
+from model_reliability import supply_bounds
 
-VERSION = "evidence-policy-1.0"
+VERSION = "evidence-policy-1.1"
 THRESHOLDS = {"city_cuisine_records":30,"neighborhood_cuisine_records":5,
               "local_known_inventory":10,"label_coverage":.7,"supply_prior_strength":20,
               "minimum_screening_coverage":.35}
@@ -43,18 +44,23 @@ CASES = {
 }
 
 
-def cuisine_support(cuisine, labels, local, neighborhood, city):
+def cuisine_support(cuisine, labels, local, neighborhood, city, borough=None, borough_name=None):
+    borough = borough or {}
     total = sum(local.values())
     known = total-local.get("unknown",0)
     city_known = sum(city.values())-city.get("unknown",0)
     nearby_known = sum(neighborhood.values())-neighborhood.get("unknown",0)
+    borough_known = sum(borough.values())-borough.get("unknown",0)
     same = sum(local.get(label,0) for label in labels)
     city_same = sum(city.get(label,0) for label in labels)
     nearby_same = sum(neighborhood.get(label,0) for label in labels)
+    borough_same = sum(borough.get(label,0) for label in labels)
     coverage = known/total if total else 0.
     share = city_same/city_known if city_known else None
     prior = THRESHOLDS["supply_prior_strength"]
-    pooled = (nearby_same+prior*share)/(nearby_known+prior) if share is not None and city_same else None
+    borough_pooled = (borough_same+prior*share)/(borough_known+prior) if share is not None and city_same else None
+    pooled = ((nearby_same+prior*borough_pooled)/(nearby_known+prior)
+              if borough_pooled is not None else None)
     strength = min(1.,city_same/THRESHOLDS["city_cuisine_records"])*coverage*min(1.,known/THRESHOLDS["local_known_inventory"]) if labels else 0.
     specific = bool(labels and city_same>=THRESHOLDS["city_cuisine_records"]
                     and nearby_same>=THRESHOLDS["neighborhood_cuisine_records"]
@@ -63,14 +69,27 @@ def cuisine_support(cuisine, labels, local, neighborhood, city):
     related = sum(city.get(label,0) for label in related_labels)
     mode = ("cuisine_supply_supported" if specific else "pooled_cuisine_supply" if labels and city_same
             else "related_supply_context_only" if related else "general_concept_suitability")
+    reference = ("neighborhood" if nearby_known >= 10 and nearby_same >= 5
+                 and nearby_known / max(1, sum(neighborhood.values())) >= .7 else
+                 "borough" if borough_known >= 20 and borough_same >= 5
+                 and borough_known / max(1, sum(borough.values())) >= .7 else
+                 "city" if city_known >= 30 and city_same > 0 else
+                 "limited_city_sample" if city_same > 0 else "unavailable")
+    if not labels:
+        reference = "general_context_only"
     return {"policy_version":VERSION,"mode":mode,"city_cuisine_records":city_same,
             "neighborhood_cuisine_records":nearby_same,"local_cuisine_records":same if labels else None,
             "local_inventory_records":total,"label_coverage":coverage,"score_evidence_cap":strength,
             "city_supply_share":share if labels else None,"pooled_neighborhood_supply_share":pooled,
             "expected_local_supply":known*pooled if pooled is not None else None,
+            "reference_scope":reference, "reference_borough":borough_name,
+            "borrowed_evidence_is_local_measurement":False,
+            "borough_cuisine_records":borough_same, "borough_known_inventory":borough_known,
+            "label_uncertainty_bounds":supply_bounds(same,known,total) if labels else None,
+            "small_local_sample":known < THRESHOLDS["local_known_inventory"],
             "related_context_labels":list(related_labels),"related_city_records":related,
             "related_context_changes_score":False,"demand_verified":False,
-            "supply_method":"Fixed-strength neighborhood/city supply pooling; not a fitted demand model"}
+            "supply_method":"Fixed-strength neighborhood/borough/city supply pooling; not a fitted demand model"}
 
 
 def location_policy(coverage, support, dietary="none", income_available=True):
@@ -116,7 +135,14 @@ def property_policy(row, deal_type, rent_cap, purchase_budget):
 
 def catalog():
     return {"version":VERSION,"thresholds":dict(THRESHOLDS),"thresholds_calibrated":False,
-            "cases":dict(CASES),"related_categories_are_demand_substitutes":False}
+            "cases":dict(CASES),"related_categories_are_demand_substitutes":False,
+            "component_backfill": {"ranking_weights": {"survival": .6, "cuisine_gap": .4},
+                                   "reference_hierarchy": ["nearest_within_neighborhood", "nearest_within_borough", "nearest_within_city"],
+                                   "minimum_preferred_references": 3, "maximum_nearest_references": 20,
+                                   "missing_distance_strategy": "Aggregate all direct references within the relevant region",
+                                   "small_sample_output": "Explicitly provisional reference estimate with sample size",
+                                   "no_evidence_output": "Relevant context, clarification or collection steps; no arbitrary numeric prediction",
+                                   "imputed_values_reused_as_observations": False}}
 
 
 def attach_runtime_policy(row):

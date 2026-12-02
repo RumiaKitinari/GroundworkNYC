@@ -6,10 +6,11 @@ from dataclasses import asdict, dataclass
 from math import isfinite
 import re
 from evidence_policy import cuisine_support, location_policy
+from model_reliability import nonnegative, restaurant_inventory
 from brief_keywords import analyze as analyze_brief_keywords, BOROUGHS
 
 
-MODEL_VERSION = "concept-screening-0.3"
+MODEL_VERSION = "concept-screening-0.4"
 CUISINES = {
     "any": (), "korean": ("Korean",), "chinese": ("Chinese", "Chinese/Japanese"),
     "japanese": ("Japanese", "Chinese/Japanese"), "indian": ("Indian",),
@@ -67,11 +68,7 @@ def cuisine_from_text(text):
 
 
 def number(value):
-    try:
-        result = float(value)
-        return result if isfinite(result) and result >= 0 else None
-    except (TypeError, ValueError):
-        return None
+    return nonnegative(value)
 
 
 def bounded(value):
@@ -166,31 +163,28 @@ def resolve_concept(args):
 
 
 class ScreeningModel:
-    def __init__(self, tracts, restaurants):
+    def __init__(self, tracts, restaurants, reference_tracts=None):
         self.tracts = {row["geoid"]: row for row in tracts}
+        inventory_tracts = {row["geoid"]: row for row in (reference_tracts or tracts)}
         self.distributions = {}
-        for key in tracts[0] if tracts else []:
+        for key in set().union(*(row.keys() for row in tracts)) if tracts else []:
             values = [number(row.get(key)) for row in tracts]
             self.distributions[key] = sorted(value for value in values if value is not None)
         self.local = defaultdict(Counter)
         self.neighborhood = defaultdict(Counter)
+        self.borough = defaultdict(Counter)
         self.city = Counter()
-        seen = set()
+        canonical = {label for labels in CUISINES.values() for label in labels}
+        restaurants, self.inventory_issues = restaurant_inventory(restaurants, inventory_tracts, canonical)
+        self.restaurant_records = restaurants
         for row in restaurants:
-            identifier = row.get("camis")
             geoid = row.get("geoid")
-            if not identifier or identifier in seen or geoid not in self.tracts:
-                continue
-            if str(row.get("active_establishment", "")).lower() != "true":
-                continue
-            seen.add(identifier)
-            label = row.get("cuisine_description", "").strip()
-            # Unknown cuisine is counted in inventory, never treated as a confirmed gap.
-            label = label if label not in {"", "Other", "Not Listed/Not Applicable"} else "unknown"
-            nta = self.tracts[geoid].get("nta_code")
+            label = row["cuisine_description"]
+            nta = inventory_tracts[geoid].get("nta_code")
             self.local[geoid][label] += 1
             if nta:
                 self.neighborhood[nta][label] += 1
+            self.borough[inventory_tracts[geoid].get("borough")][label] += 1
             self.city[label] += 1
 
     def percentile(self, row, column):
@@ -207,6 +201,8 @@ class ScreeningModel:
     def mix(parts):
         # Missing or weak measurements shrink toward neutral, not a favorable extreme.
         total = sum(weight for _, weight in parts)
+        if not total:
+            return (50, 0)
         score = sum((value * coverage + 50 * (1 - coverage)) * weight for (value, coverage), weight in parts) / total
         coverage = sum(coverage * weight for (_, coverage), weight in parts) / total
         return (score, coverage)
@@ -257,7 +253,8 @@ class ScreeningModel:
         nearby_known = sum(nearby.values()) - nearby["unknown"]
         city_known = sum(self.city.values()) - self.city["unknown"]
         city_share = sum(self.city[label] for label in labels) / max(1, city_known)
-        support = cuisine_support(concept.cuisine, labels, local, nearby, self.city)
+        support = cuisine_support(concept.cuisine, labels, local, nearby, self.city,
+                                  self.borough.get(row.get("borough")), row.get("borough"))
         expected = support["expected_local_supply"]
         expected = expected if expected is not None else 0
         affinity = (nearby_same / nearby_known / city_share) if nearby_known and city_share else None

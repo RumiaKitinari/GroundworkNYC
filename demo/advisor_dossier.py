@@ -112,7 +112,7 @@ def _site_evidence(row, dashboard, catalog, profile):
     estimate = _numeric(survival.get("probability"))
     coverage = _numeric(survival.get("feature_coverage"))
     archived = survival.get("source_type") == "atharv_tract_export"
-    fact("survival", "Archive reobservation estimate" if archived else "Experimental three-year survival estimate",
+    fact("survival", "Reference-area archive-proxy estimate" if survival.get("is_imputed") else "Archive reobservation estimate" if archived else "Experimental three-year survival estimate",
          round(estimate * 100, 1) if survival.get("status") == "available" and estimate is not None and 0 <= estimate <= 1 else None,
          "%", "Historical archive appearance and disappearance under a reference opening year." if archived
          else "Experimental area-level estimate using historical establishment features.", "Census tract",
@@ -120,6 +120,9 @@ def _site_evidence(row, dashboard, catalog, profile):
          vintage=survival.get("prediction_date"), status="modeled",
          coverage=round(coverage * 100, 1) if coverage is not None else None)
     evidence[-1]["detail_status"] = survival.get("status") or survival_model.get("status") or "unavailable"
+    if survival.get("is_imputed"):
+        evidence[-1]["basis"] = "Borrowed median of observed reference-area model outputs; not an observed outcome for this tract."
+        evidence[-1]["reference_evidence"] = survival["reference_evidence"]
     return evidence
 
 

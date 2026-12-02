@@ -86,6 +86,7 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
     model = package["screening_model"]
     signal_weights = surface_weights(weights) if metric == "concept_demand" else {metric: 1.}
     tract_scores = {}
+    estimated_tracts = set()
     for geoid, row in rows.items():
         result = model.evaluate(row, concept, weights, profile)
         components = result["components"]
@@ -100,14 +101,24 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
                 model_row = package["model_location_scores"].get(geoid)
                 if model_row is None:
                     continue
-                score, coverage = model_row["opportunity"], 100 * model_row["survival"]["feature_coverage"]
+                score = model_row["opportunity"]
+                if model_row.get("has_estimated_components"):
+                    estimated_tracts.add(geoid)
+                    parts = model_row["ranking_components"]
+                    coverage = 100 * (.6 * (0 if parts.get("survival_reference_evidence") else model_row["survival"]["feature_coverage"])
+                                      + .4 * (0 if parts.get("gap_reference_evidence") else 1))
+                else:
+                    coverage = 100 * model_row["survival"]["feature_coverage"]
             else:
                 score, coverage = result["opportunity"], result["confidence_score"]
         elif metric == "market_gap" and "model_location_scores" in package:
             model_row = package["model_location_scores"].get(geoid)
             if model_row is None:
                 continue
-            score, coverage = 100 * model_row["ranking_components"]["cuisine_gap"], 100
+            score = 100 * model_row["ranking_components"]["cuisine_gap"]
+            coverage = 0 if model_row["ranking_components"].get("gap_reference_evidence") else 100
+            if not coverage:
+                estimated_tracts.add(geoid)
         elif metric == "walkability":
             score = result.get("walkability")
             if score is None:
@@ -116,7 +127,7 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
         else:
             score = sum(components[key]["score"] * weight for key, weight in signal_weights.items())
             coverage = sum(components[key]["coverage"] * weight for key, weight in signal_weights.items())
-        if coverage <= 0:
+        if coverage <= 0 and geoid not in estimated_tracts:
             continue
         tract_scores[geoid] = (score, coverage)
     stations = [(float(row["latitude"]), float(row["longitude"])) for row in package["subway_stations"]
@@ -140,6 +151,7 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
         properties = {"id": cell, "parent_id": parent, "level": "cell", "score": score,
                       "coverage": round(coverage), "tract_count": len(shares),
                       "metric": metric,
+                      "has_estimated_components": any(geoid in estimated_tracts for geoid, _ in shares),
                       "assessment_basis": "Two-Stage Research Model Context" if "model_location_scores" in package else "General Concept Screening; Not Verified Cuisine Demand",
                       "recommendation_eligible": coverage >= THRESHOLDS["minimum_screening_coverage"]*100,
                       "land_share": round(land_fraction * 100),
@@ -154,4 +166,5 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
             "score": round(sum(item["score"] * item["land_share"] for item in children) / land_weight),
             "coverage": round(sum(item["coverage"] * item["land_share"] for item in children) / land_weight),
             "cell_count": len(children), "mean_land_share": round(sum(item["land_share"] for item in children) / len(children))}})
+        sectors[-1]["properties"]["has_estimated_components"] = any(item.get("has_estimated_components") for item in children)
     return {"sector": sectors, "cell": cells}
