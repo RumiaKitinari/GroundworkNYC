@@ -108,6 +108,7 @@ def resolve_place(payload, package):
 FIELDS = {"area", "geoid", "latitude", "longitude", "borough", "profile", "cuisine", "concept_name",
           "description", "average_check", "price_mode", "price_tier", "dietary", "audience", "daypart",
           "service_style", "rent_cap", "purchase_budget", "deal_type", "assessment_mode", "sort_by"}
+NUMERIC_FIELDS = {"latitude", "longitude", "average_check", "rent_cap", "purchase_budget"}
 
 
 def assess(payload, package_loader, inputs_parser, ranker):
@@ -118,6 +119,11 @@ def assess(payload, package_loader, inputs_parser, ranker):
         raise AssessmentInputError("invalid_input_type", "Concept and location values must be text or finite numbers.")
     if any(not isinstance(payload[key], str) for key in {"area", "geoid", "borough"} & payload.keys()):
         raise AssessmentInputError("invalid_location_type", "Area names, boroughs and tract identifiers must be text.")
+    if any(not isinstance(payload[key], str) for key in (FIELDS - NUMERIC_FIELDS) & payload.keys()):
+        raise AssessmentInputError("invalid_input_type", "Concept names, descriptions and categorical choices must be text.")
+    if any(isinstance(payload[key], (int, float)) and not isfinite(payload[key])
+           for key in (NUMERIC_FIELDS - {"latitude", "longitude"}) & payload.keys()):
+        raise AssessmentInputError("invalid_concept", "Numeric inputs must be finite.")
     if "area" in payload and not normalized(payload["area"]):
         raise AssessmentInputError("location_required", "Enter a recognizable area name.")
     values = {**payload}

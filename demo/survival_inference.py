@@ -3,14 +3,16 @@
 Loads trusted native model files only. Never trains during a dashboard request,
 loads pickle, or substitutes an archive-reobservation model for restaurant exit.
 """
-from datetime import date
-from functools import lru_cache
 import hashlib
 import json
 import os
-from pathlib import Path
 import sys
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
 from evidence_policy import THRESHOLDS
+from model_reliability import read_json_object
 
 ROOT = Path(__file__).resolve().parents[1]
 CODES = str(ROOT / "codes")
@@ -35,7 +37,7 @@ def digest(path):
 
 def options(config_path=DEFAULT_CONFIG):
     config_path = Path(config_path)
-    config = json.loads(config_path.read_text()) if config_path.exists() else {}
+    config = read_json_object(config_path) if config_path.exists() else {}
     def resolve(value):
         path = Path(value).expanduser()
         return path if path.is_absolute() else ROOT / path
@@ -53,9 +55,9 @@ class TemporalSurvivalInference:
         from features import HISTORICAL_FEATURES, load_historical_snapshots
         from recommend import validate_temporal_model
         self.model_dir = Path(model_dir)
-        self.metadata = json.loads((self.model_dir / "model_meta.json").read_text())
+        self.metadata = read_json_object(self.model_dir / "model_meta.json")
         validate_temporal_model(self.metadata, prediction_date)
-        audit = json.loads((self.model_dir / "audit.json").read_text())
+        audit = read_json_object(self.model_dir / "audit.json")
         if (audit.get("status") != "research_model_trained" or audit.get("training_performed") is not True
                 or not any(f.get("status") == "evaluated" for f in audit.get("folds", []))):
             raise ValueError("Model needs a completed temporal/spatial training audit")
@@ -122,7 +124,7 @@ def model_state(config_path=DEFAULT_CONFIG, prediction_date=None):
     prediction_date = prediction_date or date.today().isoformat()
     try:
         path = Path(config_path)
-        payload = json.loads(path.read_text()) if path.exists() else {}
+        payload = read_json_object(path) if path.exists() else {}
         if payload.get("research_bundle"):
             from research_pipeline import state
             engine, status = state(payload["research_bundle"], prediction_date)
@@ -140,7 +142,7 @@ def model_state(config_path=DEFAULT_CONFIG, prediction_date=None):
                           "assessment_type": "Uncalibrated Screening Index", "ranking_mode": "screening"}
         paths = [*required, *config["manifests"]]
         for manifest in config["manifests"]:
-            content = json.loads(manifest.read_text())
+            content = read_json_object(manifest)
             paths.extend(config["data_dir"] / row["path"] for row in content["snapshots"])
         signature = tuple((str(p.resolve()), p.stat().st_mtime_ns, p.stat().st_size) for p in paths)
         engine = _load(str(config["model_dir"].resolve()), tuple(map(str, config["manifests"])),
@@ -175,6 +177,7 @@ CUISINE_LABELS = {
 @lru_cache(maxsize=2)
 def _gap_table(path, signature):
     import csv
+
     import h3
     table = {}
     with Path(path).open(newline="", encoding="utf-8-sig") as stream:
@@ -188,6 +191,11 @@ def _gap_table(path, signature):
                 raise ValueError("Invalid/duplicate H3 resolution-9 cuisine score")
             table[key] = value
     return table
+
+
+def gap_revision(path):
+    stat = Path(path).stat()
+    return stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns
 
 
 def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, prediction_cache=None, reference_tracts=None):
@@ -242,8 +250,7 @@ def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, pred
                 return general_model_ranking(locations, status, engine.model_id)
             status["ranking_message"] = "Survival estimates connected; cuisine-gap artifact is unavailable. Ranking uses screening."
             return locations, status
-        stat = path.stat()
-        gap_signature = (stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns)
+        gap_signature = gap_revision(path)
         table = _gap_table(str(path.resolve()), gap_signature)
         if not any(key[1] == label for key in table):
             if policy_aware:
@@ -254,8 +261,8 @@ def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, pred
         if len(eligible) != len(locations) or not eligible:
             status["ranking_message"] = "Historical feature coverage is incomplete. Ranking uses screening."
             return locations, status
-        import pandas as pd
         import h3
+        import pandas as pd
         percentiles = pd.Series([row["survival"]["probability"] for row in eligible]).rank(pct=True)
         for index, row in enumerate(eligible):
             cell = h3.latlng_to_cell(row["latitude"], row["longitude"], 9)
@@ -308,6 +315,7 @@ def general_model_ranking(locations, status, model_id):
     rather than comparing two different score definitions in one ranking.
     """
     import math
+
     import pandas as pd
     def supported(row):
         prediction = row.get("survival",{})

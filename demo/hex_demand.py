@@ -9,6 +9,7 @@ from pathlib import Path
 
 import h3
 from evidence_policy import THRESHOLDS
+from model_reliability import valid_master_rows
 from shapely.geometry import shape
 from shapely.strtree import STRtree
 
@@ -43,13 +44,14 @@ def subway_access(distance):
 
 
 @lru_cache(maxsize=4)
-def grid(directory, cell_resolution=CELL_RESOLUTION, sector_resolution=SECTOR_RESOLUTION):
+def grid(directory, cell_resolution=CELL_RESOLUTION, sector_resolution=SECTOR_RESOLUTION, revision=None):
     if cell_resolution not in {8, 9} or sector_resolution != cell_resolution - 1:
         raise ValueError("Choose a supported parent-and-child H3 resolution pair.")
     directory = Path(directory)
     with (directory / "master_tract_features.csv").open(newline="", encoding="utf-8-sig") as stream:
         rows = list(csv.DictReader(stream))
-    eligible = {row["geoid"]: row for row in rows if row.get("eligible_for_location_screening", "").lower() in {"true", "1"}
+    rows, _ = valid_master_rows(rows)
+    eligible = {row["geoid"]: row for row in rows if (row.get("eligible_for_location_screening") or "").lower() in {"true", "1"}
                 and row.get("centroid_latitude") and row.get("centroid_longitude")}
     features = json.loads((directory / "geography" / "nyc_2020_census_tracts.geojson").read_text())["features"]
     polygons, geoids, candidates = [], [], set()
@@ -133,7 +135,10 @@ def concept_surface(package, directory, concept, profile, weights, borough="", c
     stations = [(float(row["latitude"]), float(row["longitude"])) for row in package["subway_stations"]
                 if row.get("latitude") and row.get("longitude")]
     cells, parents = [], defaultdict(list)
-    for cell, shares, parent, land_fraction in grid(str(directory), cell_resolution, cell_resolution - 1):
+    paths = [Path(directory) / name for name in ("master_tract_features.csv", "geography/nyc_2020_census_tracts.geojson")]
+    revision = tuple((path.stat().st_mtime_ns, path.stat().st_size, path.stat().st_ino,
+                      path.stat().st_ctime_ns) for path in paths)
+    for cell, shares, parent, land_fraction in grid(str(directory), cell_resolution, cell_resolution - 1, revision):
         shares = [(geoid, weight) for geoid, weight in shares if geoid in tract_scores]
         total_weight = sum(weight for _, weight in shares)
         if not total_weight:

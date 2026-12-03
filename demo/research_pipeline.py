@@ -3,12 +3,14 @@
 This adapter does not satisfy or bypass the verified-lifespan training contract.
 It exposes a separately labeled research endpoint using existing frozen artifacts.
 """
+import hashlib
+import json
 from bisect import bisect_left, bisect_right
 from datetime import date
 from functools import lru_cache
-import hashlib
-import json
 from pathlib import Path
+
+from model_reliability import read_json_object
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,8 +27,8 @@ def resolve(path):
 
 def requested(config):
     try:
-        return bool(json.loads(Path(config).read_text()).get('research_bundle'))
-    except (OSError, ValueError):
+        return bool(read_json_object(config).get('research_bundle'))
+    except (OSError, ValueError, TypeError):
         return False
 
 
@@ -34,7 +36,7 @@ class ResearchAFT:
     def __init__(self, bundle_path, prediction_date):
         import xgboost as xgb
         from features import HISTORICAL_FEATURES, load_historical_snapshots
-        self.bundle = json.loads(Path(bundle_path).read_text())
+        self.bundle = read_json_object(bundle_path)
         b = self.bundle
         if (b.get('schema') != 'local-archive-proxy-two-stage-v1'
                 or b.get('local_research_only') is not True
@@ -46,9 +48,9 @@ class ResearchAFT:
             if digest(path) != item['sha256']:
                 raise ValueError(f'Research source checksum mismatch: {name}')
         self.paths = {name: resolve(item['path']) for name, item in b['sources'].items()}
-        meta = json.loads(self.paths['model_metadata'].read_text())
-        audit = json.loads(self.paths['assessment_validation'].read_text())
-        lock = json.loads(self.paths['assessment_lock'].read_text())
+        meta = read_json_object(self.paths['model_metadata'])
+        audit = read_json_object(self.paths['assessment_validation'])
+        lock = read_json_object(self.paths['assessment_lock'])
         native = self.paths['model']
         if (audit.get('status') != 'passed' or audit.get('reserved_used_for_training') != 0
                 or audit.get('artifact_sha256', {}).get(native.name) != digest(native)
@@ -115,13 +117,20 @@ def _load(bundle_path, prediction_date, signature):
 def state(bundle_path, prediction_date=None):
     path = resolve(bundle_path)
     prediction_date = prediction_date or date.today().isoformat()
-    bundle = json.loads(path.read_text())
+    bundle = read_json_object(path)
+    if (not isinstance(bundle.get('sources'), dict)
+            or not all(isinstance(item, dict) for item in bundle['sources'].values())
+            or not isinstance(bundle.get('snapshots'), list)):
+        raise ValueError('Expected research source objects and a snapshot list.')
     paths = [path] + [resolve(item['path']) for item in bundle['sources'].values()]
     paths += [resolve(p) for p in bundle['snapshots']]
     data_dir = resolve(bundle.get('data_dir', 'data'))
     for manifest in bundle['snapshots']:
-        content = json.loads(resolve(manifest).read_text())
-        paths.extend(data_dir / item['path'] for item in content.get('snapshots', []))
+        content = read_json_object(resolve(manifest))
+        entries = content.get('snapshots', [])
+        if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
+            raise ValueError('Expected historical snapshot objects.')
+        paths.extend(data_dir / item['path'] for item in entries)
     signature = tuple((str(p.resolve()), p.stat().st_mtime_ns, p.stat().st_size,
                        p.stat().st_ino, p.stat().st_ctime_ns) for p in dict.fromkeys(paths))
     engine = _load(str(path.resolve()), prediction_date, signature)
@@ -140,16 +149,16 @@ def state(bundle_path, prediction_date=None):
 def rank(locations, predictions, status, cuisine, gap_path, general_gap_path=None, reference_tracts=None):
     import h3
     import pandas as pd
-    from survival_inference import CUISINE_LABELS, _gap_table
+    from survival_inference import CUISINE_LABELS, _gap_table, gap_revision
     label = CUISINE_LABELS.get(cuisine, cuisine.replace('_', ' ').title())
     path = Path(gap_path)
-    table = _gap_table(str(path.resolve()), (path.stat().st_mtime_ns, path.stat().st_size))
+    table = _gap_table(str(path.resolve()), gap_revision(path))
     if not any(key[1] == label for key in table):
         if general_gap_path is None:
             status.update(ranking_mode='unavailable', ranking_message='No cuisine-gap surface for this category.')
             return [], status
         path = Path(general_gap_path)
-        table = _gap_table(str(path.resolve()), (path.stat().st_mtime_ns, path.stat().st_size))
+        table = _gap_table(str(path.resolve()), gap_revision(path))
         label = 'All cuisines'
         status.update(cuisine_scope='general_restaurant_density',
                       cuisine_scope_reason='No selected cuisine or no dedicated supported surface; no cuisine was fabricated.')
@@ -158,8 +167,7 @@ def rank(locations, predictions, status, cuisine, gap_path, general_gap_path=Non
     footprint = {cell for cell, _ in table}
     if general_gap_path is not None:
         general = Path(general_gap_path)
-        footprint.update(cell for cell, _ in _gap_table(str(general.resolve()),
-                         (general.stat().st_mtime_ns, general.stat().st_size)))
+        footprint.update(cell for cell, _ in _gap_table(str(general.resolve()), gap_revision(general)))
     from component_backfill import borrow_component, numeric
     metadata = {str(row['geoid']): row for row in (reference_tracts or locations)}
     observed = {str(key): value for key, value in predictions.items()

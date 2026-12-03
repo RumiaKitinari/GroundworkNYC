@@ -446,6 +446,7 @@ def _read_integrated_package(directory: Path, revisions: tuple) -> dict:
             return []
     restaurants = optional_rows("entities/current_restaurants.csv")
     sources = optional_rows("source_catalog.csv")
+    master_rows, master_issues = valid_master_rows(master_rows)
     eligible_rows = [
         row
         for row in master_rows
@@ -453,7 +454,6 @@ def _read_integrated_package(directory: Path, revisions: tuple) -> dict:
         and row.get("centroid_latitude")
         and row.get("centroid_longitude")
     ]
-    eligible_rows, master_issues = valid_master_rows(eligible_rows)
     if not eligible_rows:
         raise AssessmentDataError("no_eligible_tracts", "No valid, evidence-eligible NYC tracts are installed.")
     numeric_columns = [
@@ -2687,16 +2687,18 @@ def customer_access_details():
 
 
 @lru_cache(maxsize=16)
-def cached_hex_surface(directory: Path, concept: Concept, profile: str, borough: str, cell_resolution: int, metric: str = "concept_demand", model_signature=None):
+def cached_hex_surface(directory: Path, concept: Concept, profile: str, borough: str, cell_resolution: int, metric: str = "concept_demand", model_signature=None, data_signature=None):
     package = _load_integrated_package(directory)
     if metric == "inverse_walkability":
         access_rows = [{"geoid": row["geoid"]} for row in package["tracts"]]
         attach_access(access_rows, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
         package = {**package, "customer_access_scores": {row["geoid"]: row.get("customer_access", {}) for row in access_rows}}
     if model_signature and metric in {"location_score", "market_gap"}:
-        rows = tuned_locations(profile, 18000, borough, concept, limit=None, model_candidates=True)
+        rows = tuned_locations(profile, 18000, borough, concept, limit=None, model_candidates=True, package=package)
         rows, status = attach_model(rows, package["tracts"], concept.cuisine, app.config["SURVIVAL_CONFIG"],
                                     reference_tracts=package["tracts"])
+        if not rows or status.get("ranking_mode") != "survival_cuisine_gap":
+            raise AssessmentDataError("model_unavailable", "The requested two-stage model surface is unavailable.")
         package = {**package, "model_location_scores": {row["geoid"]: row for row in rows}}
     return concept_surface(package, directory, concept, profile,
                            PROFILE_WEIGHTS.get(profile, PROFILE_WEIGHTS["restaurant"]), borough,
@@ -2730,8 +2732,17 @@ def hex_demand():
         if model_status["status"] != "available":
             return jsonify({"error": "Two-stage model surface unavailable.", "status": "unavailable"}), 503
         config = Path(app.config["SURVIVAL_CONFIG"])
-        model_signature = (str(config.resolve()), config.stat().st_mtime_ns, model_status["model_version"])
-    surface = cached_hex_surface(directory, concept, resolution["profile"], borough, cell_resolution, metric, model_signature)
+        model_signature = (str(config.resolve()), file_revision(config), model_status["model_version"],
+                           model_status.get("artifact_id"))
+    geography = directory / "geography/nyc_2020_census_tracts.geojson"
+    try:
+        data_signature = (package["release_id"], file_revision(geography))
+        surface = cached_hex_surface(directory, concept, resolution["profile"], borough, cell_resolution,
+                                     metric, model_signature, data_signature)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if isinstance(error, AssessmentDataError):
+            raise
+        raise AssessmentDataError("geography_unavailable", "Map geometry is unavailable or invalid. Area scores remain available; restore the tract geography to draw the surface.") from error
     return jsonify({"type": "FeatureCollection", "features": surface["sector" if level == "sector" else "cell"], "meta": {
         "level": level, "resolution": 7 if level == "sector" else cell_resolution,
         "metric": metric,

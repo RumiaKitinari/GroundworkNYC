@@ -108,7 +108,7 @@ The Advisor and evidence dossier identify borrowed components. Unknown places
 receive explanations/choices through the assessment service. Jas's CSS, layout
 and existing planning tools are retained.
 
-## Verification
+## December 2 verification
 
 - **619 demo Python tests passed**, including **111 focused base-case tests**.
 - **39 backend Python tests passed; two PostGIS tests skipped** without a
@@ -153,10 +153,73 @@ component fails.
 
 ## Finish for Friday December 4
 
+### December 3 review completed
+
+The ten GitHub branch tips and the pull-request list were checked again; no
+new upstream implementation or Atharv handoff was found. The local source
+review covered request validation, source quarantine, inference/artifact loading,
+component borrowing, ranking, map caching, frontend integration and release gates.
+
+The installed data had advanced to `20261203T162546Z_75ba3b13`: 2,327 master
+tracts, 249 documented columns, and the same 2,243 eligible scoring tracts.
+The integrated feature matrix passed structural checks. This does not establish
+readiness to train a verified business-outcome model.
+
+The review found and fixed additional cases:
+
+- Valid JSON with the wrong top-level type in model configuration/artifacts now
+  produces an unavailable result rather than an attribute-error response.
+- Malformed source/snapshot structures are rejected before inference.
+- Numeric values supplied for names or categorical choices are rejected rather
+  than interpreted as default choices. Nonfinite numeric concept inputs are invalid.
+- Quarantined master identities cannot reenter through the full area catalog,
+  restaurant reference inventory or map grid.
+- Model heatmaps refresh when artifact, data or geography revisions change.
+  Replacing a cuisine surface while preserving its size and modification time
+  also invalidates its cache. An inference failure cannot be labeled an available
+  model heatmap.
+- Missing or unreadable map geometry produces explicit guidance while the area
+  scoring service remains independently available.
+
+All **2,243 Korean-model tract scores** were compared with commit `9e36580` on
+the same December 3 data: **zero changed scores**, maximum difference **0.0**.
+All **62 cuisine categories** were exercised citywide, plus six representative
+concepts in each of the five boroughs: **92 passing ranking scenarios**. Every
+scenario returned its expected eligible cohort and retained the exact 60/40
+formula. Guest-spend inputs of $5, $18, $35, $110 and $250 produced identical
+model scores. A known tract without an eligible model row returned a separately
+labeled reference estimate with source counts.
+
+Validation after the fixes:
+
+- **646 demo Python tests**, including **138 focused base-case tests**.
+- **82 research-code tests**.
+- **41 backend tests**, including both PostGIS integration tests in a new,
+  disposable database that was removed afterward; no database tests skipped.
+- **65 frontend Node tests**.
+- Browser fixture and installed-data desktop, dark-mode, 390px and 320px checks
+  passed, including low-data search, source disclosure, selection persistence and
+  unknown-place guidance, without page errors or checked horizontal overflow.
+- Ruff and Git whitespace checks passed.
+
+The local release check initially identified stale optional screening tiles from
+the October 29 data. The local database now has snapshot
+`screening_review_20261203_1`, containing 9,601 precomputed cells across the
+supported levels. The previous immutable snapshot was retained. The release
+check now reports no failures or warnings; an actual nonempty vector tile and
+repeat-request Redis cache hit were verified. These concept-context tiles remain
+distinct from the research location-score heatmap.
+
+Review evidence, the previous map pointer and aggregate results are retained at
+`/Users/otismurray/Desktop/GroundWork-backup-20261203`. Local previews were
+restarted with the reviewed code. No GitHub push or public deployment was made.
+
+### Remaining team and release actions
+
 - December 2: fixed-rule hardening, source-backed estimates, validation and case
   coverage are implemented and locally verified.
-- December 3: review the active data release and several reference-based results
-  with the team. If Atharv's handoff arrives, compare its features, time boundaries,
+- December 3: technical review and representative-result checks are complete;
+  review the results with the team. If Atharv's handoff arrives, compare its features, time boundaries,
   missing-value behavior and 60/40 definition against these tests before adopting it.
 - December 4: run the acceptance command against the exact demo/release data,
   exercise common and low-data searches, and freeze the passing code/data pair.

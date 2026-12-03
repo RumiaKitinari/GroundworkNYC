@@ -277,3 +277,120 @@ def test_readiness_does_not_confuse_an_available_artifact_with_usable_prediction
     assert result.status_code==200
     assert result.json['model_status']=='available'
     assert not result.json['operational_score_available'] and result.json['scorable_tracts']==0
+
+
+@pytest.mark.parametrize('content',[None,[],4,'invalid'])
+def test_malformed_config_objects_return_unavailable_instead_of_server_errors(tmp_path,monkeypatch,content):
+    from survival_inference import model_state
+    path=tmp_path/'config.json';path.write_text(json.dumps(content))
+    engine,status=model_state(path)
+    assert engine is None and status['status']=='invalid_artifact'
+    monkeypatch.setitem(module.app.config,'SURVIVAL_CONFIG',str(path))
+    response=module.app.test_client().get('/api/models/survival')
+    assert response.status_code==200 and response.json['status']=='invalid_artifact'
+
+
+@pytest.mark.parametrize('content',[None,[],4,{'sources':[],'snapshots':[]},
+                                   {'sources':{'model':None},'snapshots':[]},
+                                   {'sources':{},'snapshots':{}}])
+def test_malformed_research_bundles_are_unavailable(tmp_path,content):
+    from survival_inference import model_state
+    bundle=tmp_path/'bundle.json';bundle.write_text(json.dumps(content))
+    config=tmp_path/'config.json';config.write_text(json.dumps({'research_bundle':str(bundle)}))
+    engine,status=model_state(config)
+    assert engine is None and status['status']=='invalid_artifact'
+
+
+@pytest.mark.parametrize('key',['concept_name','description','cuisine','profile','audience',
+                               'daypart','service_style','dietary','price_tier','assessment_mode'])
+def test_categorical_inputs_cannot_silently_become_defaults(key,monkeypatch):
+    def forbidden():
+        raise AssertionError('Bad categorical inputs must fail before data loading')
+    monkeypatch.setattr(module,'integrated_package',forbidden)
+    response=module.app.test_client().post('/api/model/assess',json={'area':'Queens',key:0})
+    assert response.status_code==400 and response.json['decision_status']=='invalid_input_type'
+
+
+def test_replaced_gap_artifact_invalidates_cache_even_with_preserved_size_and_mtime(ranking_fixture):
+    import os
+    rows,path,predictions,status,metadata=ranking_fixture
+    before,_=rank(deepcopy(rows[:3]),predictions,dict(status),'korean',path,reference_tracts=metadata)
+    previous=path.stat()
+    replacement=path.with_suffix('.next')
+    replacement.write_bytes(path.read_bytes().replace(b'0.2',b'0.9'))
+    os.utime(replacement,ns=(previous.st_atime_ns,previous.st_mtime_ns))
+    replacement.replace(path)
+    assert path.stat().st_size==previous.st_size and path.stat().st_mtime_ns==previous.st_mtime_ns
+    after,_=rank(deepcopy(rows[:3]),predictions,dict(status),'korean',path,reference_tracts=metadata)
+    def component(result):
+        return next(row['ranking_components']['cuisine_gap'] for row in result if row['id']=='0')
+    assert component(before)==.2 and component(after)==.9
+
+
+@pytest.mark.parametrize('change',['artifact','data','geometry'])
+def test_model_heatmap_invalidates_cache_when_referenced_inputs_change(tmp_path,monkeypatch,change):
+    geography=tmp_path/'geography/nyc_2020_census_tracts.geojson'
+    geography.parent.mkdir();geography.write_text('{}')
+    config=tmp_path/'config.json';config.write_text('{}')
+    package={'tracts':[],'data_release':'fixed-release','release_id':'data-v1'}
+    state={'status':'available','model_version':'same-model','artifact_id':'artifact-v1'}
+    calls=[]
+    monkeypatch.setitem(module.app.config,'SURVIVAL_CONFIG',str(config))
+    monkeypatch.setattr(module,'integrated_package',lambda:package)
+    monkeypatch.setattr(module,'_load_integrated_package',lambda directory:package)
+    monkeypatch.setattr(module,'integrated_directory',lambda:tmp_path)
+    monkeypatch.setattr(module,'model_state',lambda *args:(None,state))
+    monkeypatch.setattr(module,'tuned_locations',lambda *args,**kwargs:[])
+    monkeypatch.setattr(module,'attach_model',lambda *args,**kwargs:([{'geoid':'test'}],{'ranking_mode':'survival_cuisine_gap'}))
+    def surface(*args,**kwargs):
+        calls.append(True)
+        return {'sector':[{'properties':{'score':len(calls)}}],'cell':[]}
+    monkeypatch.setattr(module,'concept_surface',surface)
+    module.cached_hex_surface.cache_clear()
+    client=module.app.test_client()
+    url='/api/hex-demand?metric=location_score'
+    first=client.get(url)
+    assert first.status_code==200
+    assert client.get(url).json==first.json and len(calls)==1
+    if change=='artifact':state['artifact_id']='artifact-v2'
+    elif change=='data':package['release_id']='data-v2'
+    else:geography.write_text('{"updated":true}')
+    second=client.get(url)
+    assert second.status_code==200 and len(calls)==2
+    assert second.json['features'][0]['properties']['score']==2
+    module.cached_hex_surface.cache_clear()
+
+
+def test_missing_map_geometry_returns_guidance_without_losing_area_scores(tmp_path,monkeypatch):
+    monkeypatch.setattr(module,'integrated_package',lambda:{'data_release':'test','release_id':'test'})
+    monkeypatch.setattr(module,'integrated_directory',lambda:tmp_path)
+    response=module.app.test_client().get('/api/hex-demand')
+    assert response.status_code==503 and response.json['decision_status']=='geography_unavailable'
+    assert 'Area scores remain available' in response.json['error']
+
+
+def test_heatmap_does_not_claim_a_model_surface_after_inference_fails(tmp_path,monkeypatch):
+    from model_reliability import AssessmentDataError
+    monkeypatch.setattr(module,'_load_integrated_package',lambda directory:{'tracts':[]})
+    monkeypatch.setattr(module,'tuned_locations',lambda *args,**kwargs:[])
+    monkeypatch.setattr(module,'attach_model',lambda *args,**kwargs:([],{'ranking_mode':'screening'}))
+    module.cached_hex_surface.cache_clear()
+    with pytest.raises(AssessmentDataError) as error:
+        module.cached_hex_surface(tmp_path,Concept(),'restaurant','',8,'location_score',('test-only',))
+    assert error.value.code=='model_unavailable'
+    module.cached_hex_surface.cache_clear()
+
+
+def test_invalid_master_rows_cannot_reenter_through_area_catalog_or_inventory(tmp_path,monkeypatch):
+    monkeypatch.setenv('GROUNDWORK_DATA_DIR',str(tmp_path))
+    columns=['geoid','eligible_for_location_screening','centroid_latitude','centroid_longitude','borough']
+    valid=dict(geoid='36081000100',eligible_for_location_screening='true',centroid_latitude='40.74',centroid_longitude='-73.9',borough='Queens')
+    conflicting={**valid,'geoid':'36081000200'}
+    with (tmp_path/'master_tract_features.csv').open('w',newline='') as handle:
+        writer=csv.DictWriter(handle,fieldnames=columns);writer.writeheader()
+        writer.writerows([valid,conflicting,{**conflicting,'centroid_latitude':'40.75'},
+                         {**valid,'geoid':'36081000300','eligible_for_location_screening':'false','centroid_latitude':'nan'}])
+    package=module.integrated_package()
+    assert [row['geoid'] for row in package['area_catalog']]==[valid['geoid']]
+    assert package['data_quality_issues']['conflicting_tract_identity']==2
+    assert package['data_quality_issues']['invalid_tract_coordinates']==1

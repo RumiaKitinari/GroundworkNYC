@@ -1,12 +1,21 @@
 """Operational assessment contracts; no outcome probabilities are manufactured."""
 
+import json
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from math import isfinite
+from pathlib import Path
 
 VERSION = "model-reliability-1.0"
 MIN_COMPARISON_AREAS = 10
 NYC_COUNTIES = {"005", "047", "061", "081", "085"}
+
+
+def read_json_object(path):
+    value = json.loads(Path(path).read_text())
+    if not isinstance(value, dict):
+        raise TypeError("Expected a JSON object in the model configuration or artifact.")
+    return value
 
 
 class AssessmentDataError(ValueError):
