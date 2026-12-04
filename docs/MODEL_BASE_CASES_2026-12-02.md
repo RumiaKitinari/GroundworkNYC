@@ -18,9 +18,10 @@ new branch tips or pull requests since the previous integration. `main`, Jas's
 the November local optimizations. Legacy experimental/static-publication branches
 retain the dispositions in the November integration record.
 
-Atharv's new code and notes have not been supplied or found on a newer branch.
-The preserved rule is verified against this checkout's existing implementation;
-its correspondence to an unpublished replacement cannot yet be verified.
+At the December 2 review, Atharv's new code and notes had not been supplied or
+found on a newer branch. Notes were received December 4; their comparison and
+the required executable handoff are recorded below. The preserved rule is
+verified against this checkout's existing implementation.
 
 Working branch: `finalized/model-readiness-2026-12-04`.
 Recoverable baseline: `backup/pre-model-hardening-2026-12-02` at `7ac8cec`.
@@ -213,6 +214,106 @@ distinct from the research location-score heatmap.
 Review evidence, the previous map pointer and aggregate results are retained at
 `/Users/otismurray/Desktop/GroundWork-backup-20261203`. Local previews were
 restarted with the reviewed code. No GitHub push or public deployment was made.
+
+### December 4: required Atharv implementation and experiment approval
+
+The project owner explicitly requires Atharv's implementation for the final
+version. The currently connected four-feature artifact must not be signed off
+as that implementation, even when its operational acceptance gate passes.
+
+The supplied Claude-session notes describe copied November 29 experiments,
+ranking 1,000 synthetic listings and comparing a full model with reduced-feature
+candidates. They report no changes to the original project code. The notes do
+not contain executable scripts, saved weights, preprocessing or fold results.
+The reduced candidate retains five location variables plus `is_chain` and
+`open_year`; the exact native feature order must be checked from its artifact.
+
+The original author was resolved from team commit `40e0c0d` to GitHub account
+[`AtharvMadne23`](https://github.com/AtharvMadne23). Both visible personal
+repositories and their sole `main` branches were inspected:
+[`CVD_Final_Project`](https://github.com/AtharvMadne23/CVD_Final_Project) and
+[`Midterm-CVD-check-in`](https://github.com/AtharvMadne23/Midterm-CVD-check-in).
+They contain trading-model projects. The team repository's ten branch tips are
+unchanged; `ADM6112-complete-v1` still points to October 21 commit `40e0c0d`.
+No November 29 experiment folder or reduced-model artifact was found in those
+accessible sources, the local project, or relevant downloaded project archives.
+A private or differently named repository may require its exact URL/access.
+
+The older local October reference models have 50 native input features. Their
+presence does not verify the later baseline described in the notes. The source
+version, native feature list and reference outputs must be reconciled explicitly.
+
+The December 4 rerun of the current-model gate passed **191 acceptance tests**
+and its installed-data probes on source commit `b6971a8`. This evidence applies
+to the currently installed archive-proxy implementation only.
+The active data release is `20261204T170749Z_726d437f`. Its optional local
+screening tiles were refreshed as `screening_review_20261204_1`; the service
+release check and desktop/mobile browser checks pass. The required Atharv
+adoption remains pending, independently of these baseline checks. The
+[machine-readable decision record](MODEL_APPROVAL_2026-12-04.json) pins this
+scope, baseline hashes, evidence and candidate statuses.
+
+| Candidate or change | Decision as of December 4 | Evidence needed for adoption |
+| --- | --- | --- |
+| Currently connected four-feature archive proxy | Operational checks pass; does not satisfy the required Atharv implementation | Preserve as a recoverable baseline; do not relabel it. |
+| Atharv's baseline described in the notes | Pending executable handoff and verification | Exact code revision, native model, schema/preprocessing, source identities and reference predictions. |
+| Five-location-variable candidate | Experimental; not approved for adoption | Reproduce its outputs and evaluate feature selection entirely within training folds. |
+| Other reduced/reweighted candidates | Experimental; no default change | Same comparison protocol; no selection based on attractive results from reused test folds. |
+| Bronx shortlist minimum | Proposed selection policy; not implemented or enabled | Explicit product choice and tests for eligibility, shortages, ties, duplicates and disclosure; retain original scores and all user constraints. |
+
+#### Required executable handoff
+
+Request `experiments/balance_2026-11-29` with `rank_listings.py`,
+`select_features.py`, `train_reduced.py`, their imported source modules/dependency
+versions, `runs/baseline` and `runs/reduced_k5`. Include the native XGBoost model
+files and metadata, exact preprocessing/feature order, source-data references or
+checksums, seeds/settings, fold assignments, per-fold held-out predictions and
+evaluation outputs. Include both `listings_ranked.csv` reference exports. A CSV
+ranking alone cannot score an unseen location.
+
+#### Approval gates, in execution order
+
+1. **Identity and reproducibility.** Pin a source revision and SHA-256 of every
+   model/input artifact. Confirm native objective, horizon, distribution/scale,
+   feature order and missing-value behavior. Run in isolation without changing
+   the active model or training during web requests.
+2. **Parity with the author's outputs.** Reproduce the supplied listing scores
+   by stable listing/tract IDs on the same inputs. Fix numeric tolerance from
+   the reference export's precision before comparison. Distinguish the
+   survival-only listing export from the final 60/40 relative score. Reconcile
+   any mismatch in chain status, reference opening year, competition date or
+   missing-feature preprocessing.
+3. **Honest experiment evaluation.** Compare baseline and candidates on matched
+   rows, outcome definitions and neighborhood-grouped outer folds. Fit
+   imputation, correlation pruning and feature selection using training data
+   inside each fold; use inner folds for tuning. Verify source availability and
+   label time boundaries. Report overall and per-borough performance, sample
+   counts, uncertainty and coverage. The reported 0.568 versus 0.559 is not
+   independent evidence of improvement because the notes disclose reuse of
+   evaluation folds for feature selection. Do not demand an arbitrary high
+   accuracy number or promote a candidate using that difference alone.
+4. **Operational contract.** Connect the verified implementation explicitly and
+   rerun the fixed 60/40/base-case suite against it. Test absent/partial features,
+   rare cuisines, empty local inventory, no usable references, malformed input,
+   missing artifacts, all five boroughs, prices, budgets and geography. Borrowed
+   evidence must be labeled and must never be reused as an observed reference.
+   Author parity is tested on direct inputs; operational fallback estimates are
+   evaluated and disclosed separately.
+5. **Site integration.** Verify area/property joins, synthetic listing labels,
+   heatmap consistency and cache invalidation, search, source disclosure,
+   Advisor, refresh and mobile. Retain Jas's design. Rebuild only affected local
+   map layers and rerun both readiness commands.
+6. **Versioned technical release decision.** Record the selected candidate,
+   source/model/data hashes, commands, evidence paths, test results, scope and
+   exclusions, reviewer and project-owner signoff. Freeze the passing code/data
+   pair and preserve rollback pointers. Record failed or unavailable gates
+   explicitly; passing the old model's tests does not approve a new artifact.
+
+These gates can support a capstone/prototype technical release. A separate claim
+of calibrated business-survival prediction requires independently supported
+outcomes and evaluation. Existing frozen research-only/production-disallowed
+artifact flags must remain truthful. No final Atharv adoption or scientific
+production approval has been issued on the basis of the pasted notes.
 
 ### Remaining team and release actions
 

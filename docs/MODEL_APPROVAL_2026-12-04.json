@@ -1,0 +1,82 @@
+{
+  "schema": "groundwork-required-model-review-v1",
+  "review_date": "2026-12-04",
+  "recorded_at_utc": "2026-12-04T21:18:13.290367+00:00",
+  "required_implementation": "Atharv model implementation corresponding to the November 29 experiment notes",
+  "decision": "pending_executable_handoff",
+  "final_release_approved": false,
+  "scientific_production_approval": false,
+  "notes_received": true,
+  "notes_sha256": "ed028178cb9a68553fa640fbf5094518bf2dfd83b1761688cca7b68c0740b93b",
+  "author_github": "https://github.com/AtharvMadne23",
+  "searched_personal_repositories": [
+    "AtharvMadne23/CVD_Final_Project",
+    "AtharvMadne23/Midterm-CVD-check-in"
+  ],
+  "team_reference_commit": "40e0c0dfab1aedeff631fe38d244eaeb9283e20f",
+  "required_experiment_directory": "experiments/balance_2026-11-29",
+  "handoff_found_in_accessible_sources": false,
+  "current_baseline": {
+    "satisfies_required_implementation": false,
+    "code_commit": "b6971a89272036b71e32648ce19526b0dbf50a87",
+    "model_version": "archive-proxy-aft-c9190dac50bd",
+    "native_features": [
+      "dated_population_density_per_sq_mile",
+      "dated_median_household_income",
+      "dated_job_density_per_sq_mile",
+      "dated_national_walkability_index"
+    ],
+    "ranking_weights": {
+      "survival": 0.6,
+      "cuisine_gap": 0.4
+    },
+    "model_sha256": "c9190dac50bd1f1ebcef2d0ed9a07748d179a7227dd499e42a14a55165a3a2b9",
+    "config_sha256": "c913de31f15c538569828647248dab71c1e7d2944a90f887430fca3cf8d0fc94",
+    "data_release": "20261204T170749Z_726d437f",
+    "acceptance_gate": "passed",
+    "acceptance_tests": {
+      "passed": true,
+      "summary": "191 passed in 25.88s"
+    },
+    "scorable_tracts": 2243,
+    "local_services_gate": "ready_for_screening_demo",
+    "local_services_failures": [],
+    "validated_business_survival": false,
+    "local_map_snapshot": "screening_review_20261204_1",
+    "browser_checks": {
+      "passed": true,
+      "desktop": true,
+      "dark_mode": true,
+      "mobile_widths": [
+        390,
+        320
+      ]
+    }
+  },
+  "candidates": [
+    {
+      "candidate": "atharv_baseline",
+      "status": "pending_handoff_and_parity"
+    },
+    {
+      "candidate": "reduced_k5",
+      "status": "experimental_requires_nested_feature_selection_evaluation"
+    },
+    {
+      "candidate": "bronx_shortlist_minimum",
+      "status": "proposed_not_enabled_requires_explicit_policy_choice"
+    }
+  ],
+  "required_evidence": [
+    "pinned_source_revision",
+    "saved_native_model_and_feature_schema",
+    "preprocessing_and_dependencies",
+    "source_data_identity_and_reference_outputs",
+    "matched_outcome_and_fold_definitions",
+    "independent_or_nested_candidate_evaluation",
+    "base_case_and_site_tests_on_actual_candidate",
+    "versioned_candidate_release_record"
+  ],
+  "technical_reviewer": "Codex automated review; no project-owner signoff inferred",
+  "project_owner_signoff": null
+}
