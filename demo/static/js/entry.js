@@ -16,8 +16,8 @@ let rentWasEntered = false;
 
 function setupChoice(input, list, options, onChoose) {
   let shown = [], active = -1;
-  function render() {
-    const query = normalizeConceptText(input.value);
+  function render(filter = false) {
+    const query = filter ? normalizeConceptText(input.value) : "";
     shown = options().filter(item => !query || normalizeConceptText(item.label).includes(query));
     list.replaceChildren();
     shown.forEach((item, index) => {
@@ -42,20 +42,27 @@ function setupChoice(input, list, options, onChoose) {
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
   }
-  input.addEventListener("focus", render);
-  input.addEventListener("input", render);
+  input.addEventListener("focus", () => render());
+  input.addEventListener("click", () => { if (list.hidden) render(); });
+  input.addEventListener("input", () => render(true));
   input.addEventListener("keydown", event => {
     if (event.key === "Escape") {list.hidden = true; input.setAttribute("aria-expanded", "false"); return;}
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (list.hidden) render();
       if (!shown.length) return;
-      active = (active + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+      active = active < 0 ? (event.key === "ArrowDown" ? 0 : shown.length - 1)
+        : (active + (event.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
       list.querySelectorAll("button").forEach((button, index) => button.setAttribute("aria-selected", String(index === active)));
       input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
+      list.children[active].scrollIntoView({block: "nearest"});
     } else if (event.key === "Enter" && !list.hidden && shown.length) {event.preventDefault(); choose(shown[Math.max(active, 0)]);}
   });
-  input.addEventListener("blur", () => setTimeout(() => {list.hidden = true; input.setAttribute("aria-expanded", "false");}, 100));
+  input.addEventListener("blur", () => {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  });
 }
 
 const ideaInput = document.querySelector("#briefConceptName");
@@ -190,6 +197,8 @@ function submitEntryBrief() {
     [ideaInput,cuisineInput,price][index].setAttribute("aria-invalid",String(!valid));
   });
   customIdea.required=selectedIdea?.value === "other";customCuisine.required=cuisineSelect.value === "custom";
+  document.querySelector("#customIdeaField").hidden = !customIdea.required;
+  document.querySelector("#customCuisineField").hidden = !customCuisine.required;
   customIdea.setCustomValidity(customIdea.required && !customIdea.value.trim() ? "Enter your restaurant idea." : "");
   customCuisine.setCustomValidity(customCuisine.required && !customCuisine.value.trim() ? "Enter your cuisine." : "");
   if (!checks.every(([,valid]) => valid)) {(!checks[0][1] ? ideaInput : !checks[1][1] ? cuisineInput : price).focus();return;}
@@ -203,6 +212,51 @@ function submitEntryBrief() {
     serviceStyle:document.querySelector("#briefServiceStyle").value || defaultServiceStyle(selectedIdea.profile),
     audience:document.querySelector("#briefAudience").value || "residents",daypart:document.querySelector("#briefDaypart").value || "all_day",
     rentCap:Number(document.querySelector("#briefBudget").value || 18000),purchaseBudget:Number(document.querySelector("#briefPurchaseBudget").value || 3000000)});
+  try { localStorage.removeItem(entryDraftKey()); } catch { /* Storage may be disabled. */ }
   state.ideaChoice=selectedIdea.value; sampleMode=false;
   entryHasSubmitted=true;selectedId=null;selectedPropertyId=null;syncBriefControls();persistBrief();closeBrief();selectView("discover");loadDashboard();
 }
+
+// An unfinished first brief belongs to this device and the current workspace.
+function entryDraftKey() {
+  return `groundwork-onboarding-draft:${accountOwner || "guest"}`;
+}
+
+const entryForm = document.querySelector("#briefForm");
+const draftFields = [...entryForm.querySelectorAll(".brief-scroll input[id], .brief-scroll select[id], .brief-scroll textarea[id]")];
+
+function saveEntryDraft() {
+  if (!window.GROUNDWORK_ACCESS || entryHasSavedBrief || entryHasSubmitted) return;
+  const draft = Object.fromEntries(draftFields.map(field => [field.id, field.value]));
+  draft.diningProfileOpen = document.querySelector("#diningProfile").open;
+  try {
+    const serialized = JSON.stringify(draft);
+    if (localStorage.getItem(entryDraftKey()) === serialized) return;
+    localStorage.setItem(entryDraftKey(), serialized);
+    if (!accountOwner) {
+      const revision = Number(localStorage.getItem("groundwork-guest-workspace-revision") || 0);
+      localStorage.setItem("groundwork-guest-workspace-revision", String(revision + 1));
+    }
+  } catch { /* Device storage is optional. */ }
+}
+
+function restoreEntryDraft() {
+  let draft;
+  try { draft = JSON.parse(localStorage.getItem(entryDraftKey())); } catch { return; }
+  if (!draft || typeof draft !== "object") return;
+  for (const field of draftFields) {
+    if (typeof draft[field.id] === "string") field.value = draft[field.id];
+  }
+  document.querySelector("#diningProfile").open = draft.diningProfileOpen === true;
+  selectedIdea = ideaOptions.find(item => item.label === ideaInput.value) || null;
+  document.querySelector("#customIdeaField").hidden = selectedIdea?.value !== "other";
+  document.querySelector("#briefCustomIdea").required = selectedIdea?.value === "other";
+  document.querySelector("#customCuisineField").hidden = cuisineSelect.value !== "custom";
+  document.querySelector("#monthlyBudgetField").hidden = draft.briefDeal === "purchase";
+  document.querySelector("#purchaseBudgetField").hidden = draft.briefDeal === "lease";
+  updateConceptImage(cuisineSelect.value);
+}
+
+document.querySelector("#diningProfile").addEventListener("toggle", saveEntryDraft);
+entryForm.addEventListener("input", saveEntryDraft);
+entryForm.addEventListener("change", saveEntryDraft);

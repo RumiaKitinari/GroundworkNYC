@@ -1,0 +1,80 @@
+<div class="settings-row auth-account" {% if auth_mode == 'settings' %}data-auth-settings-response{% endif %}>
+  <div class="auth-account-identity">
+    <h3>Account</h3>
+    {% if access == 'account' and account_profile|default({}) %}
+      {% if account_profile.display_name %}<strong>{{ account_profile.display_name }}</strong>{% endif %}
+      {% if account_profile.company %}<p>{{ account_profile.company }}</p>{% endif %}
+    {% endif %}
+    <p>{{ email or 'Guest session' }}</p>
+    {% if access == 'guest' %}<p>Guest work is saved in this browser.</p>{% endif %}
+  </div>
+  <div class="settings-account-actions">
+    {% if access == 'guest' %}
+      <button type="button" data-auth-open="login">Sign in</button>
+      <button type="button" class="auth-account-primary" data-auth-open="signup">Create account</button>
+    {% elif access == 'account' %}
+      {% if guest_transfer_available|default(false) %}
+        <button type="button" data-transfer-open hidden>Import guest work</button>
+      {% endif %}
+      <button type="button" data-logout>Sign out</button>
+    {% endif %}
+  </div>
+  {% if access == 'account' and account_profile is defined %}
+    <details class="auth-account-details" {% if auth_mode == 'settings' %}open{% endif %}>
+      <summary>Manage account</summary>
+      {% if auth_mode == 'settings' and auth_error %}<p class="auth-error" role="alert" tabindex="-1">{{ auth_error }}</p>{% endif %}
+      {% if auth_mode == 'settings' and auth_notice|default(false) %}<p class="auth-notice" role="status" tabindex="-1">{{ auth_notice }}</p>{% endif %}
+      <form class="auth-profile" method="post" action="{{ url_for('auth_action', action='settings') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+        <label><span>Display name</span><input name="display_name" autocomplete="name" maxlength="100" value="{{ account_profile.display_name }}" required /></label>
+        <label><span>Company <small>(optional)</small></span><input name="company" autocomplete="organization" maxlength="100" value="{{ account_profile.company }}" /></label>
+        <button type="submit" class="auth-primary">Save profile</button>
+      </form>
+      {% if google_linked %}
+        <p class="auth-provider-status"><img src="{{ url_for('static', filename='images/google-signin.png') }}" alt="" width="18" height="18" /> Google connected</p>
+      {% elif account_has_password %}
+        <details class="auth-account-password">
+          <summary>Link Google account</summary>
+          {% with google_mode='link' %}{% include "auth_google.html" %}{% endwith %}
+        </details>
+      {% endif %}
+      {% if account_has_password %}
+        <details class="auth-account-password" {% if request.view_args and request.view_args.get('action') == 'password' %}open{% endif %}>
+          <summary>Change password</summary>
+          <form class="auth-profile" method="post" action="{{ url_for('auth_action', action='password') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+            <label><span>Current password</span><input type="password" name="current_password" autocomplete="current-password" maxlength="128" required /></label>
+            <label><span>New password <small>(8–38 characters)</small></span><input type="password" name="password" autocomplete="new-password" minlength="{{ password_min_length }}" maxlength="38" required /></label>
+            <label><span>Confirm new password</span><input type="password" name="confirmation" autocomplete="new-password" minlength="{{ password_min_length }}" maxlength="38" required /></label>
+            <button type="submit" class="auth-primary">Update password</button>
+          </form>
+        </details>
+        <details class="auth-account-password" {% if request.view_args and request.view_args.get('action') == 'email' %}open{% endif %}>
+          <summary>Change email address</summary>
+          <form class="auth-profile" method="post" action="{{ url_for('auth_action', action='email') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+            <input type="hidden" name="username" autocomplete="username" value="{{ email }}" />
+            <p>Open the confirmation link sent to your new email address. Until then, sign in with {{ email }}.</p>
+            <label><span>New email address</span><input type="email" name="email" autocomplete="email" maxlength="254" required /></label>
+            <label><span>Current password</span><input type="password" name="current_password" autocomplete="current-password" maxlength="128" required /></label>
+            <button type="submit" class="auth-primary">Send confirmation link</button>
+          </form>
+        </details>
+      {% endif %}
+        <details class="auth-account-password" {% if request.view_args and request.view_args.get('action') == 'delete' %}open{% endif %}>
+          <summary>Delete account</summary>
+          <form class="auth-profile" method="post" action="{{ url_for('auth_action', action='delete') }}" {% if not account_has_password %}data-google-mode="delete"{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+            <input type="hidden" name="username" autocomplete="username" value="{{ email }}" />
+            <p>This permanently deletes your account and its saved concepts, locations, menus and plans.</p>
+            {% if account_has_password %}
+            <label><span>Current password</span><input type="password" name="current_password" autocomplete="current-password" maxlength="128" required /></label>
+            {% else %}<p>Confirm your Google identity to delete this workspace.</p>{% endif %}
+            <label><span>Type DELETE to confirm</span><input name="confirmation" autocomplete="off" pattern="DELETE" required /></label>
+            <button type="submit" class="auth-destructive" {% if not account_has_password %}disabled{% endif %}><span>{{ 'Permanently delete account' if account_has_password else 'Confirm with Google and delete' }}</span></button>
+            {% if not account_has_password %}<p role="status" class="google-feedback" hidden></p>{% endif %}
+          </form>
+        </details>
+    </details>
+  {% endif %}
+</div>

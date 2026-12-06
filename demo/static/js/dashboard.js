@@ -134,9 +134,10 @@ function destinationForView(view) {
   if (["scorecard", "access", "whitespace"].includes(view)) return "analyze";
   if (["lease", "finance", "menu", "workspace"].includes(view)) return "plan";
   if (["reports", "layers"].includes(view)) return "report";
-  return view === "compare" ? "compare" : view === "settings" ? "settings" : "explore";
+  if (["compare", "advisor", "settings"].includes(view)) return view;
+  return "explore";
 }
-const destinationLastView = {explore:"discover", analyze:"scorecard", compare:"compare", plan:"lease", report:"reports"};
+const destinationLastView = {explore:"discover", analyze:"scorecard", compare:"compare", plan:"lease", report:"reports", advisor:"advisor"};
 
 function renderAnalysisNavigation() {
   const destination = destinationForView(activeView);
@@ -161,8 +162,10 @@ function selectView(view) {
   });
   document.querySelectorAll(".nav-group").forEach(group => group.classList.toggle("has-active-tab", !!group.querySelector(".is-active")));
   document.querySelector(`.feature-tab[data-view="${view}"]`)?.scrollIntoView({block: "nearest", inline: "nearest"});
-  if (dashboard) renderConceptChrome();
+  renderConceptChrome();
   renderPanels();
+  if (view === "advisor") syncAdvisorChatScope();
+  if (view !== "advisor" && advisorPreview === "sample") initializeDashboardModules({showBrief: false});
   if (view === "menu") loadMenuSuggestions();
   if (view === "access") renderCustomerAccess();
   if (view === "finance") prepareEconomicsLab();
@@ -281,12 +284,11 @@ const state = {
 const PRICE_DEFAULTS = {"$": 18, "$$": 35, "$$$": 65, "$$$$": 110};
 let availableConceptImages = {};
 let workspaceReady = false;
+let workspaceInitialization;
 let workspaceRevision = 0;
 let workspaceSyncing = false;
 let workspaceSyncTimer = null;
 let workspaceEditVersion = 0;
-let pendingImportMarker = "";
-let pendingGuestVersion = "";
 let workspaceBaseline = null;
 
 function briefIdentity(brief) {
@@ -349,8 +351,11 @@ function applyWorkspace(workspace) {
   if (workspace.active_brief) localStorage.setItem(BRIEF_STORAGE_KEY, JSON.stringify(workspace.active_brief));
   else localStorage.removeItem(BRIEF_STORAGE_KEY);
   localStorage.setItem(BRIEFS_STORAGE_KEY, JSON.stringify(workspace.briefs || []));
-  for (const [key, value] of Object.entries(workspace.shortlists || {})) localStorage.setItem(key, JSON.stringify(value));
-  for (const [key, value] of Object.entries(workspace.menus || {})) localStorage.setItem(key, JSON.stringify(value));
+  for (const [prefix, entries] of [["groundwork-shortlist:", workspace.shortlists], ["groundwork-menu-v2:", workspace.menus]]) {
+    for (const [key, value] of Object.entries(entries || {})) {
+      if (ownerOfStorageKey(key, prefix)?.[0] === accountOwner) localStorage.setItem(key, JSON.stringify(value));
+    }
+  }
   localStorage.setItem(`groundwork-plans:${accountOwner || "guest"}`, JSON.stringify(workspace.plans || {}));
   localStorage.setItem(`groundwork-profile:${accountOwner || "guest"}`, JSON.stringify(workspace.profile || {}));
   const profileForm = document.querySelector("#businessProfileForm");
@@ -408,11 +413,13 @@ function guestWorkspace() {
   }
   const active = storedObject("groundwork-active-brief-v1");
   const briefs = storedObject("groundwork-saved-briefs-v1:guest");
+  const profile = storedObject("groundwork-profile:guest") || {};
   return {
     active_brief: active && typeof active.conceptName === "string" ? active : null,
     briefs: Array.isArray(briefs) ? briefs : active ? [active] : [],
     shortlists,
     menus,
+    profile: Object.fromEntries(Object.entries(profile).filter(([, value]) => typeof value === "string" && value.trim())),
     plans: Object.fromEntries(Object.entries(storedObject("groundwork-plans:guest") || {}).map(([key, value]) => {
       const parts = ownerOfStorageKey(key, "groundwork-menu-v2:");
       return [parts ? `groundwork-menu-v2:${JSON.stringify([accountOwner, ...parts.slice(1)])}` : key, value];
@@ -463,6 +470,10 @@ async function syncWorkspace() {
         headers: {"Content-Type": "application/json", "X-CSRF-Token": window.GROUNDWORK_CSRF},
         body: JSON.stringify({revision: workspaceRevision, workspace: payload}),
       });
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
       if (response.status === 409 && attempt === 0) {
         const current = await fetch("/api/workspace", {cache: "no-store"});
         if (!current.ok) throw new Error("Unable to reconcile workspace.");
@@ -477,11 +488,8 @@ async function syncWorkspace() {
       workspaceBaseline = structuredClone(payload);
       if (version === workspaceEditVersion) {
         localStorage.removeItem(`groundwork-workspace-dirty:${accountOwner}`);
-        if (pendingImportMarker) localStorage.setItem(pendingImportMarker, pendingGuestVersion);
-        pendingImportMarker = "";
-        pendingGuestVersion = "";
       }
-      workspaceStatus("Saved to account");
+      workspaceStatus(version === workspaceEditVersion ? "Saved to account" : "Saving…");
       return;
     }
     throw new Error("Workspace changed in another session.");
@@ -496,31 +504,24 @@ async function syncWorkspace() {
   }
 }
 
-async function initializeWorkspace() {
+async function initializeWorkspace({showBrief = true} = {}) {
   if (accountOwner) {
     try {
       const response = await fetch("/api/workspace", {cache: "no-store"});
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
       if (!response.ok) throw new Error("Workspace unavailable.");
       const remote = await response.json();
       workspaceRevision = remote.revision;
       const local = workspaceSnapshot();
       const blank = {active_brief: null, briefs: [], shortlists: {}, menus: {}};
       workspaceBaseline = structuredClone(remote.workspace || blank);
-      let workspace = localStorage.getItem(`groundwork-workspace-dirty:${accountOwner}`)
-        ? mergeWorkspaces(remote.workspace || blank, local) : remote.workspace || local;
-      const importMarker = `groundwork-guest-imported:${accountOwner}`;
-      const guestVersion = localStorage.getItem("groundwork-guest-workspace-revision") || "0";
-      if (localStorage.getItem(importMarker) !== guestVersion) {
-        const guest = guestWorkspace();
-        if (guest.active_brief || guest.briefs.length || Object.keys(guest.shortlists).length || Object.keys(guest.menus).length) {
-          workspace = mergeWorkspaces(guest, workspace);
-          pendingImportMarker = importMarker;
-          pendingGuestVersion = guestVersion;
-        } else localStorage.setItem(importMarker, guestVersion);
-      }
-      applyWorkspace(workspace);
+      const hasLocalChanges = localStorage.getItem(`groundwork-workspace-dirty:${accountOwner}`);
+      applyWorkspace(hasLocalChanges ? mergeWorkspaces(remote.workspace || blank, local) : remote.workspace || local);
       workspaceReady = true;
-      if (pendingImportMarker || localStorage.getItem(`groundwork-workspace-dirty:${accountOwner}`)) queueWorkspaceSync();
+      if (hasLocalChanges) queueWorkspaceSync();
       else workspaceStatus("Saved to account");
     } catch {
       workspaceStatus("Account sync unavailable; working on this device");
@@ -528,12 +529,16 @@ async function initializeWorkspace() {
   } else workspaceStatus("Saved on this device");
   const hasSavedBrief = restoreBrief();
   entryHasSavedBrief = hasSavedBrief;
-  if (window.GROUNDWORK_ACCESS && !hasSavedBrief) openBrief();
-  else closeBrief();
+
   renderSavedBriefs();
   updateConceptImage(state.cuisine);
   syncBriefControls();
   syncSavedLocations();
+  if (window.GROUNDWORK_ACCESS && showBrief && !hasSavedBrief) {
+    openBrief();
+    return;
+  }
+  closeBrief();
   loadDashboard();
 }
 
@@ -760,7 +765,7 @@ function conceptSuggestionsFor(query) {
 }
 
 function closeConceptSuggestions() {
-  document.querySelectorAll("#conceptInput, #briefConceptName, #searchInput").forEach(input => {
+  document.querySelectorAll("#conceptInput, #searchInput").forEach(input => {
     const list = document.querySelector(`#${input.getAttribute("aria-controls")}`);
     list.hidden = true;
     list.replaceChildren();
@@ -1594,11 +1599,10 @@ function renderMap() {
   }
   installPropertyLayers();
   syncRestaurantVisibility();
-  document.querySelector(".map-options").hidden = isHexLayer();
   document.querySelector("#mapInventorySelect").disabled = isHexLayer();
   document.querySelector("#mapLayerSelect").disabled = !!activeHeatMetric;
   document.querySelector("#mapInventorySelect").hidden = isHexLayer();
-  document.querySelector("#mapLayerSelect").hidden = !!activeHeatMetric;
+  document.querySelector("#mapLayerSelect").hidden = isHexLayer() || !!activeHeatMetric;
   document.querySelector(".map-legend")?.classList.toggle("is-hex", isHexLayer());
   document.querySelector(".legend-recommendation-dot + span").textContent = mapInventory === "properties" && !isHexLayer() ? "Property Scenario / Lead" : "Recommended Area";
   const selectedArea = selectedLocation();
@@ -1730,7 +1734,7 @@ function renderRanking() {
   if (mapInventory === "properties" && !isHexLayer()) {
     const properties = overviewRecommendations("properties");
     const shown = properties;
-    table.innerHTML = `<div class="table-row header"><span>#</span><span>Space / record type</span><span>Match</span><span>Area</span><span>Access</span><span>Price</span><span>Size</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" aria-current="${row.id === selectedPropertyId}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic · not a listing" : "Sourced lead · verify"} · ${row.transaction === "purchase" ? "Purchase" : "Lease"}</small></button><span class="rank-score">${row.property_match_score ?? row.location_score}</span><span>${row.location_score}</span><span>${row.customer_access?.index ?? "—"}</span><span class="rank-price">${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} SF</span></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
+    table.innerHTML = `<div class="table-row header"><span>#</span><span>Space / record type</span><span>Match</span><span>Area</span><span>Access</span><span>Price</span><span>Size</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" aria-current="${row.id === selectedPropertyId}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic · not a listing" : "Sourced lead · verify"} · ${row.transaction === "purchase" ? "Purchase" : "Lease"}</small></button><span data-column="Match" class="rank-score">${row.property_match_score ?? row.location_score}</span><span data-column="Area">${row.location_score}</span><span data-column="Access">${row.customer_access?.index ?? "—"}</span><span data-column="Price" class="rank-price">${escapeHtml(row.price_label)}</span><span data-column="Size">${displayNumber(row.sqft)} SF</span></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
     document.querySelector("#editOpportunityBrief")?.addEventListener("click", () => openBrief());
     document.querySelectorAll("[data-opportunity-property]").forEach(row => {
       const choose = () => {
@@ -1752,9 +1756,9 @@ function renderRanking() {
       <div class="table-row${row.id === selectedId ? " is-selected" : ""}" data-id="${row.id}" tabindex="0" role="row" aria-current="${row.id === selectedId ? "true" : "false"}">
         <button type="button">${index + 1}</button>
         <button class="place-name" type="button">${escapeHtml(row.name)}</button>
-        <span class="${scoreClass(row.opportunity)}">${row.opportunity}</span>
-        <span>${row.inverse_walkability ?? "--"}</span>
-        <span>${row.confidence_score}%</span>
+        <span data-column="Score" class="${scoreClass(row.opportunity)}">${row.opportunity}</span>
+        <span data-column="Access">${row.inverse_walkability ?? "--"}</span>
+        <span data-column="Evidence">${row.confidence_score}%</span>
         <button class="save-row" type="button" data-save-id="${row.id}" aria-label="${savedIds.includes(row.id) ? "Remove" : "Save"} ${escapeHtml(row.name)} ${savedIds.includes(row.id) ? "from" : "to"} comparison" aria-pressed="${savedIds.includes(row.id)}">${savedIds.includes(row.id) ? "Saved" : "Save"}</button>
       </div>
     `).join("")}
@@ -1879,9 +1883,10 @@ function renderMarketProfile() {
 function renderCustomerAccess() {
   const board = document.querySelector("#customerAccessBoard");
   if (!board || !dashboard) return;
+  const revision = ++customerAccessRequest;
   const location = selectedLocation();
   const access = location.customer_access || {};
-  const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
+  const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId && row.location_id === location.id);
   const percentage = value => value == null ? "Unavailable" : `${Math.round(value * 100)}%`;
   const options = (values, selected) => values.map(([value, label]) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`).join("");
   const priceField = mode => mode === "tier"
@@ -1891,6 +1896,12 @@ function renderCustomerAccess() {
   board.innerHTML = `
     <div class="access-heading"><div><span class="eyebrow">${escapeHtml(location.borough)}</span><h3>${escapeHtml(location.name)}</h3></div><span class="access-status">${access.index == null ? "Limited Coverage" : "Network Assessment"}</span></div>
     ${property ? `<div class="selected-property-access"><div><span>${propertyRecordLabel(property)}</span><strong>${escapeHtml(property.address)}</strong></div><div><span>Property Access</span><strong>${property.customer_access?.index == null ? "Unavailable" : `${property.customer_access.index}/100`}</strong></div></div>` : ""}
+    <div class="access-summary market-measures">
+      ${measure("Area access score", access.index == null ? "Unavailable" : `${access.index}<small>/100</small>`, "Walking network from the tract center")}
+      ${measure("Resident Reach", displayNumber(access.resident_opportunities), "Distance-weighted residents")}
+      ${measure("Workplace Reach", displayNumber(access.worker_opportunities), "Distance-weighted jobs")}
+      ${measure("Reachable Origins", displayNumber(access.reachable_origin_tracts), `${access.max_walk_minutes || 30}-Minute Walking Catchment`)}
+    </div>
     <form class="access-controls" id="customerAccessForm" data-price-mode="${state.priceMode}">
       <label class="control-field"><span>Dining Style</span><select name="serviceStyle">${options([["quick_service", "Quick Service"], ["casual", "Casual Dining"], ["fine_dining", "Fine Dining"]], state.serviceStyle)}</select></label>
       <label class="control-field"><span>Customer Focus</span><select name="audience">${options([["residents", "Local Residents"], ["workers", "Nearby Workers"], ["destination", "Destination Diners"]], state.audience)}</select></label>
@@ -1898,13 +1909,7 @@ function renderCustomerAccess() {
       <div id="accessPriceValue">${priceField(state.priceMode)}</div>
       <div class="access-form-actions"><div class="segmented-control" role="group" aria-label="Customer Access Price Input"><button type="button" data-access-price="tier" aria-pressed="${state.priceMode === "tier"}">Price Tier</button><button type="button" data-access-price="exact" aria-pressed="${state.priceMode === "exact"}">Per Guest</button></div><button class="primary-action" type="submit">Update Assessment</button></div>
     </form>
-    <div class="access-summary market-measures">
-      ${measure("Area Inverse Walkability", access.index == null ? "Unavailable" : `${access.index}<small>/100</small>`, "Tract-Center Customer-Access Index")}
-      ${measure("Resident Reach", displayNumber(access.resident_opportunities), "Distance-Weighted Resident Opportunities")}
-      ${measure("Workplace Reach", displayNumber(access.worker_opportunities), "Distance-Weighted Job Opportunities")}
-      ${measure("Reachable Origins", displayNumber(access.reachable_origin_tracts), `${access.max_walk_minutes || 30}-Minute Walking Catchment`)}
-    </div>
-    <div class="access-detail-grid"><section class="access-origins"><div class="access-section-head"><h3>Origin Areas</h3><button class="quiet-action" id="accessMapButton" type="button">View On Map</button></div><div id="accessOriginRows" aria-live="polite">${access.index == null ? '<p class="access-empty">Insufficient coverage for a customer-access ranking.</p>' : '<p class="access-empty">Loading Origin Areas...</p>'}</div></section>
+    <div class="access-detail-grid"><section class="access-origins"><div class="access-section-head"><h3>Origin Areas</h3><button class="quiet-action" id="accessMapButton" type="button">View On Map</button></div><div id="accessOriginRows" aria-live="polite">${access.index == null ? '<p class="access-empty">Insufficient coverage for a customer-access ranking.</p>' : '<p class="access-empty">Loading origin areas…</p>'}</div></section>
     <aside class="access-coverage"><h3>Assessment Coverage</h3><div class="kv"><span>Walking Routes</span><strong>${percentage(access.routing_coverage)}</strong></div><div class="kv"><span>Resident Income</span><strong>${percentage(access.income_coverage)}</strong></div><div class="kv"><span>Area Walkability</span><strong>${location.walkability ?? "--"}/100</strong></div><div class="kv"><span>Travel Half-Life</span><strong>${access.travel_half_life_minutes ?? "--"} min</strong></div><div class="kv"><span>Assessment Date</span><strong>${escapeHtml(access.as_of || "Unavailable")}</strong></div>
     <details class="access-assumptions"><summary>Assessment Basis</summary><p>Local OSM walking routes, ACS residents and LODES jobs. Tract centroids represent origin areas. Travel and affordability settings are assumptions; transit journeys are not included.</p></details></aside></div>
     <div class="access-footer"><small>Relative access estimates, not predicted visits.</small><button class="quiet-action" id="accessRankButton" type="button">${state.sortBy === "inverse_walkability" ? "Restore Location Ranking" : "Rank Locations By Access"}</button></div>
@@ -1915,7 +1920,7 @@ function renderCustomerAccess() {
     form.querySelectorAll("[data-access-price]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
     document.querySelector("#accessPriceValue").innerHTML = priceField(form.dataset.priceMode);
   }));
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
     const values = new FormData(form);
@@ -1926,7 +1931,15 @@ function renderCustomerAccess() {
     if (state.priceMode === "tier") { state.priceTier = values.get("priceTier"); state.averageCheck = PRICE_DEFAULTS[state.priceTier]; }
     else state.averageCheck = Number(values.get("averageCheck"));
     syncBriefControls();
-    loadDashboard();
+    const apply = form.querySelector('[type="submit"]');
+    apply.disabled = true;
+    apply.textContent = "Updating…";
+    try {
+      await loadDashboard();
+    } finally {
+      apply.disabled = false;
+      apply.textContent = "Update Assessment";
+    }
   });
   document.querySelector("#accessMapButton").addEventListener("click", () => {setActiveLayer("inverse_walkability"); selectView("discover");});
   document.querySelector("#accessRankButton").addEventListener("click", async () => {
@@ -1946,7 +1959,6 @@ function renderCustomerAccess() {
     target.innerHTML = origins.length ? `<table class="access-origin-table"><thead><tr><th scope="col">Area</th><th scope="col">Walk</th><th scope="col">Weighted Reach</th></tr></thead><tbody>${origins.map(row => `<tr><th scope="row">${escapeHtml(row.name)}<small>Tract ${escapeHtml(row.geoid.slice(-6))}</small></th><td>${row.walking_minutes} min</td><td>${displayNumber(row.weighted_opportunities)}</td></tr>`).join("")}</tbody></table>` : '<p class="access-empty">No reachable origin areas recorded.</p>';
   };
   if (customerAccessCache.has(key)) {showOrigins(customerAccessCache.get(key)); return;}
-  const revision = ++customerAccessRequest;
   fetch(`/api/customer-access?${params}`).then(response => {if (!response.ok) throw new Error("Unavailable"); return response.json();}).then(result => {
     if (revision !== customerAccessRequest || selectedId !== location.id || activeView !== "access") return;
     customerAccessCache.set(key, result.origins || []);
@@ -1985,12 +1997,872 @@ async function analyzeSelectedCatchment() {
   }
 }
 
+const advisorPreview = document.body.dataset.advisorPreview;
+const advisorModeControl = document.querySelector("#siteAdvisorMode");
+const advisorChat = {
+  form: document.querySelector("#advisorChatForm"),
+  input: document.querySelector("#advisorChatMessage"),
+  send: document.querySelector("#advisorChatSend"),
+  thread: document.querySelector("#advisorChatThread"),
+  welcome: document.querySelector("#advisorChatWelcome"),
+  status: document.querySelector("#advisorChatStatus"),
+  scope: document.querySelector("#advisorChatDashboardScope"),
+  query: null,
+  context: null,
+  controller: null,
+};
+const decisionLabCurrency = new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", minimumFractionDigits: 0});
+let advisorRevision = 0;
+let advisorEvidenceVersion = null;
+let decisionLabController = null;
+let advisorResearchKey = null;
+let advisorBriefKey = null;
+let dashboardModulesInitialized = false;
+
+function updateAdvisorChrome() {
+  const advisorOpen = activeView === "advisor";
+  document.body.classList.toggle("advisor-open", advisorOpen);
+  document.body.classList.toggle("advisor-sample", advisorOpen && advisorModeControl.value === "sample");
+}
+
+function updateAdvisorMode() {
+  updateAdvisorChrome();
+  for (const element of document.querySelectorAll("[data-advisor-mode]")) {
+    const visible = element.dataset.advisorMode === advisorModeControl.value;
+    element.hidden = !visible;
+    element.querySelectorAll("input, select, textarea").forEach(field => { field.disabled = !visible; });
+  }
+  document.querySelector("#advisorResearchTools").open = advisorModeControl.value === "sample";
+  resetAdvisorResults();
+}
+
+advisorModeControl.addEventListener("change", () => {
+  updateAdvisorMode();
+  if (advisorModeControl.value === "live") initializeDashboardModules({showBrief: false});
+});
+updateAdvisorMode();
+
+function renderSiteBrief(result, panel) {
+  const append = (parent, tag, text) => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.append(element);
+    return element;
+  };
+  panel.replaceChildren();
+  const summary = append(panel, "p", result.summary);
+  summary.id = "siteBriefSummary";
+  const assumptions = result.assumptions;
+  const inputText = [assumptions.cuisine, assumptions.average_check == null ? null : `$${assumptions.average_check} per guest`,
+    assumptions.daypart, assumptions.audience].filter(Boolean).map(value => value.replaceAll("_", " "));
+  if (inputText.length) append(panel, "p", `Brief assumptions: ${inputText.join(" · ")}`);
+  if (result.economics) append(panel, "p", result.economics);
+  for (const site of result.sites) {
+    const section = append(panel, "section", "");
+    section.className = "site-advisor-evidence";
+    append(section, "h3", site.name);
+    if (site.gaps.length) append(section, "p", `Missing evidence: ${site.gaps.join(", ")}.`);
+    for (const caution of site.cautions) append(section, "p", caution);
+    append(section, "strong", "Verify before touring");
+    const checks = append(section, "ul", "");
+    site.checks.forEach(check => append(checks, "li", check));
+    const details = append(section, "details", "");
+    append(details, "summary", "Supporting evidence");
+    const list = append(details, "ul", "");
+    for (const fact of site.facts) {
+      const item = append(list, "li", `${fact.label}: ${fact.value ?? "Unavailable"} (${fact.basis})`);
+      if (fact.source && fact.value != null) {
+        const label = `${fact.source.name} · ${fact.source.vintage}`;
+        item.append(" · ");
+        if (fact.source.url?.startsWith("https://")) {
+          const link = append(item, "a", label);
+          link.href = fact.source.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        } else append(item, "span", label);
+      }
+    }
+  }
+  if (result.coverage.survival && result.coverage.survival !== "available") {
+    append(panel, "p", "No validated survival estimate was used in this brief.");
+  }
+  append(panel, "p", result.limitations);
+  panel.hidden = false;
+}
+
+async function generateSiteBrief(event) {
+  const generate = document.querySelector("#generateSiteBrief");
+  const polish = document.querySelector("#polishSiteBrief");
+  const status = document.querySelector("#siteBriefStatus");
+  const panel = document.querySelector("#siteBriefResult");
+  const wording = event.currentTarget === polish;
+  const revision = advisorRevision;
+  const modeAtRequest = advisorModeControl.value;
+  const sample = modeAtRequest === "sample";
+  const params = sample ? null : conceptParams();
+  const token = advisorEvidenceVersion;
+  if (wording && !token) return;
+  generate.disabled = polish.disabled = true;
+  status.hidden = false;
+  status.textContent = wording ? "Polishing wording locally…" : "Preparing evidence brief…";
+  if (!wording) {
+    polish.hidden = true;
+    advisorEvidenceVersion = null;
+    panel.hidden = true;
+  }
+  try {
+    const response = await fetch(sample ? "/api/site-brief/sample" : `/api/site-brief?${params}`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(wording ? {wording: true, evidence_version: token} : {}),
+    });
+    const result = await response.json();
+    if (revision !== advisorRevision) return;
+    if (!sample && String(params) !== String(conceptParams())) {
+      status.textContent = "Search settings changed. Generate a new brief.";
+      return;
+    }
+    if (!response.ok) throw new Error(result.error || "Site brief unavailable.");
+    if (wording) {
+      if (result.evidence_version !== token) throw new Error("Evidence changed. Generate a new brief.");
+      if (result.mode !== "local_model") {
+        status.textContent = "Local AI is unavailable or busy. Your evidence brief is unchanged.";
+        return;
+      }
+      panel.querySelector("#siteBriefSummary").textContent = result.summary;
+    } else {
+      advisorEvidenceVersion = result.evidence_version;
+      renderSiteBrief(result, panel);
+      polish.hidden = !document.body.hasAttribute("data-advisor-wording");
+    }
+    status.textContent = [result.scope, wording ? "Local AI wording" : "Evidence brief", result.release].filter(Boolean).join(" · ");
+  } catch (error) {
+    if (revision === advisorRevision) status.textContent = error.message || "Site brief unavailable.";
+  } finally {
+    generate.disabled = polish.disabled = false;
+  }
+}
+
+document.querySelector("#generateSiteBrief").addEventListener("click", generateSiteBrief);
+document.querySelector("#polishSiteBrief").addEventListener("click", generateSiteBrief);
+
+async function compareSiteScenario(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const panel = document.querySelector("#siteScenarioResult");
+  const status = document.querySelector("#siteScenarioStatus");
+  const revision = advisorRevision;
+  const modeAtRequest = advisorModeControl.value;
+  const sample = modeAtRequest === "sample";
+  const params = sample ? null : conceptParams();
+  const fields = new FormData(form);
+  const changes = {};
+  if (fields.get("average_check") !== "") changes.average_check = Number(fields.get("average_check"));
+  if (fields.get("daypart")) changes.daypart = fields.get("daypart");
+  panel.hidden = true;
+  panel.replaceChildren();
+  if (!Object.keys(changes).length) {
+    status.textContent = "Change spend per guest or trading period first.";
+    return;
+  }
+  button.disabled = true;
+  status.textContent = sample ? "Comparing saved shortlists…" : "Recomputing both shortlists…";
+  try {
+    const response = await fetch(sample ? "/api/site-brief/sample/scenario" : `/api/site-brief/scenario?${params}`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(changes),
+    });
+    const result = await response.json();
+    if (revision !== advisorRevision) return;
+    if (!sample && String(params) !== String(conceptParams())) {
+      status.textContent = "Search settings changed. Compare again.";
+      return;
+    }
+    if (!response.ok) throw new Error(result.error || "Scenario comparison unavailable.");
+    const write = (tag, text) => {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      panel.append(element);
+      return element;
+    };
+    const formatInputs = ({average_check, daypart}) => `$${average_check} per guest · ${daypart.replaceAll("_", " ")}`;
+    write("p", `${formatInputs(result.inputs[0])} → ${formatInputs(result.inputs[1])}`);
+    for (const [label, rows] of [["Current top three", result.before], ["Scenario top three", result.after]]) {
+      write("strong", `${label} · ${result.ranking_basis}`);
+      const list = write("ol", "");
+      for (const row of rows) {
+        const item = document.createElement("li");
+        item.textContent = `${row.name} · ${row.score ?? "Unavailable"}`;
+        list.append(item);
+      }
+    }
+    const names = rows => rows.map(row => row.name).join(", ") || "None";
+    write("p", `Entered: ${names(result.entered)}. Left: ${names(result.left)}.`);
+    const moves = result.retained.filter(row => row.previous_rank !== row.current_rank);
+    if (moves.length) write("p", `Moved: ${moves.map(row => `${row.name} (${row.previous_rank} → ${row.current_rank})`).join(", ")}.`);
+    if (result.explanations?.length) {
+      write("strong", "What changed behind the rankings");
+      const explanationList = write("ul", "");
+      const signed = value => value > 0 ? `+${value}` : String(value);
+      const rank = value => value == null ? "Not in results" : `#${value}`;
+      for (const change of result.explanations) {
+        const item = document.createElement("li");
+        const label = document.createElement("strong");
+        label.textContent = `${change.name} · ${rank(change.before_rank)} → ${rank(change.after_rank)}`;
+        item.append(label);
+        if (change.score_delta != null) {
+          item.append(` · score ${change.before_score} → ${change.after_score} (${signed(change.score_delta)})`);
+        }
+        if (change.factors.length) {
+          const factors = document.createElement("p");
+          factors.textContent = change.factors.map(f => `${f.label}: ${f.before} → ${f.after} (${signed(f.delta)})${f.coverage_changed ? " · evidence coverage changed" : ""}`).join("; ");
+          item.append(factors);
+        }
+        if (change.note) {
+          const note = document.createElement("p");
+          note.textContent = change.note;
+          item.append(note);
+        }
+        explanationList.append(item);
+      }
+      write("p", "These are changes in individual component scores. They don’t add up to the overall score change or prove what caused the rank change.");
+    }
+    write("p", result.limitations);
+    status.textContent = result.scope;
+    panel.hidden = false;
+  } catch (error) {
+    if (revision === advisorRevision) status.textContent = error.message || "Scenario comparison unavailable.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.querySelector("#siteScenarioForm").addEventListener("submit", compareSiteScenario);
+
+function decisionLabText(parent, tag, text = "") {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function decisionLabScenarioLabel({average_check, daypart}) {
+  const period = {all_day: "All day", morning: "Morning", lunch: "Lunch", evening: "Evening"}[daypart] || "Trading period unavailable";
+  return `${decisionLabCurrency.format(average_check)} per guest · ${period}`;
+}
+
+function addDecisionSource(parent, source) {
+  if (source?.url?.startsWith("https://")) {
+    const link = decisionLabText(parent, "a", source.name);
+    link.href = source.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  } else if (source?.name) decisionLabText(parent, "small", source.name);
+}
+
+function renderDecisionFacts(parent, evidence) {
+  if (!evidence?.length) return;
+  const facts = decisionLabText(parent, "ul");
+  for (const fact of evidence) {
+    const value = fact.id === "median_household_income" ? householdIncome(fact.value)
+      : fact.value == null ? "Unavailable" : [fact.value.toLocaleString(), fact.unit].filter(Boolean).join(fact.unit?.startsWith("/") ? "" : " ");
+    const item = decisionLabText(facts, "li", `${fact.label} · ${value}`);
+    const coverage = fact.coverage == null ? null : `${fact.coverage}% evidence coverage`;
+    const basis = [fact.status === "modeled" ? "Modeled" : null, fact.basis, fact.grain, fact.vintage, coverage].filter(Boolean).join(" · ");
+    if (basis) decisionLabText(item, "small", basis);
+    addDecisionSource(item, fact.source);
+  }
+}
+
+function renderDecisionDossier(site, panel) {
+  const {evidence, property_gates: gates, next_check: next, break_even: breakEven} = site;
+  panel.replaceChildren();
+  if (next) {
+    decisionLabText(panel, "strong", `Next check · ${next.label}`);
+    if (next.detail) decisionLabText(panel, "p", next.detail);
+  }
+  if (gates) {
+    decisionLabText(panel, "strong", "Property search evidence");
+    decisionLabText(panel, "p", `${gates.verified_live_count} verified live listings · ${gates.sourced_count} sourced leads · ${gates.registry_count} registry records · ${gates.synthetic_count} synthetic examples`);
+    if (gates.scope) decisionLabText(panel, "p", gates.scope);
+    if (gates.lead) {
+      const lead = gates.lead;
+      const quote = lead.transaction === "lease" && lead.asking_rent != null ? `${decisionLabCurrency.format(lead.asking_rent)}/month`
+        : lead.asking_price != null ? decisionLabCurrency.format(lead.asking_price) : null;
+      const listing = decisionLabText(panel, "p", [lead.address || lead.title, quote, lead.sqft ? `${lead.sqft.toLocaleString()} sq ft` : null,
+        "Source-reported lead · Confirm availability and terms"].filter(Boolean).join(" · "));
+      addDecisionSource(listing, lead.source);
+      const walking = lead.site_evidence;
+      if (walking?.status === "available") {
+        decisionLabText(panel, "strong", `${walking.minutes}-minute walking catchment from the reported address`);
+        renderDecisionFacts(panel, walking.evidence);
+      } else if (walking?.reason) decisionLabText(panel, "p", walking.reason);
+    }
+    if (gates.checks?.length) {
+      const list = decisionLabText(panel, "ul");
+      for (const check of gates.checks) decisionLabText(list, "li", [check.label, check.detail].filter(Boolean).join(". "));
+    }
+  }
+  if (breakEven?.required_covers_per_day != null) {
+    const basis = breakEven.basis === "source_reported_asking_rent" ? "Source-reported asking rent" : "Entered rent target";
+    decisionLabText(panel, "p", `Break-even scenario · ${breakEven.required_covers_per_day} covers per day · ${decisionLabCurrency.format(breakEven.required_monthly_sales)} in monthly sales. ${basis} · ${decisionLabCurrency.format(breakEven.rent_monthly)} per month.`);
+    if (breakEven.detail) decisionLabText(panel, "p", breakEven.detail);
+  } else if (breakEven?.status === "incomplete") {
+    decisionLabText(panel, "p", "Enter operating costs in Operating Economics to calculate a break-even scenario.");
+  }
+  if (evidence?.length) {
+    decisionLabText(panel, "strong", "Supporting area evidence");
+    renderDecisionFacts(panel, evidence);
+  }
+  for (const group of site.profile_detail || []) {
+    const details = decisionLabText(panel, "details");
+    decisionLabText(details, "summary", group.label);
+    renderDecisionFacts(details, group.evidence);
+  }
+}
+
+function addDecisionDossier(parent, candidate, context) {
+  const {result, params, signal, dossiers} = context;
+  const initial = dossiers.get(candidate.id);
+  if (!initial && (!result.snapshot_id || !candidate.name)) return;
+  const details = decisionLabText(parent, "details");
+  decisionLabText(details, "summary", "Supporting evidence and property checks");
+  const body = decisionLabText(details, "div");
+  if (initial) renderDecisionDossier(initial, body);
+  if (!result.snapshot_id || (initial && !initial.property_gates?.lead)) return;
+  const status = decisionLabText(details, "p");
+  status.setAttribute("role", "status");
+  const load = decisionLabText(details, "button", initial ? "Load address-level evidence" : "Load evidence");
+  load.type = "button";
+  load.className = "quiet-action";
+  load.addEventListener("click", async () => {
+    if (params !== conceptParams().toString()) {
+      status.textContent = "Search settings changed. Run the Decision Lab again.";
+      return;
+    }
+    load.disabled = true;
+    status.textContent = "Loading supporting evidence…";
+    try {
+      const response = await fetch(`/api/site-brief/decision-lab/dossier?${params}`, {
+        method: "POST", headers: {"Content-Type": "application/json"}, signal,
+        body: JSON.stringify({id: candidate.id, snapshot_id: result.snapshot_id}),
+      });
+      const data = await response.json().catch(() => null);
+      if (signal.aborted) return;
+      if (!response.ok || !data?.sites?.length) throw new Error(data?.error || "Supporting evidence is unavailable for this area.");
+      renderDecisionDossier(data.sites[0], body);
+      status.textContent = "Supporting evidence is ready.";
+      load.hidden = true;
+    } catch (error) {
+      if (signal.aborted) return;
+      status.textContent = error.message || "Supporting evidence could not be loaded.";
+      load.disabled = false;
+    }
+  });
+}
+
+function renderDecisionCandidate(parent, candidate, scenarios, context) {
+  const details = decisionLabText(parent, "details");
+  details.className = "decision-lab-candidate";
+  const name = candidate.name || `Saved area ${candidate.id}`;
+  const count = context.result.summary.comparable_count;
+  const heading = decisionLabText(details, "summary");
+  decisionLabText(heading, "strong", name);
+  if (candidate.saved) decisionLabText(heading, "span", "Saved area");
+  decisionLabText(heading, "span", candidate.available_count ? `${candidate.clear_count}/${count} clear top-three finishes` : "Rank unavailable");
+  if (!candidate.available_count) {
+    decisionLabText(details, "p", "No comparable rank was available for this area in the tested scenarios.");
+  } else {
+    decisionLabText(details, "p", `Clearly in the top three in ${candidate.clear_count} of ${count} comparable scenarios. In the top three or tied at the cutoff in ${candidate.possible_count} of ${count}. Ranked in ${candidate.available_count} of ${count}.`);
+    if (candidate.score_range) {
+      const {min, max} = candidate.score_range;
+      decisionLabText(details, "p", `Score range ${min === max ? min : `${min}–${max}`} · Largest gap to the leader ${candidate.max_gap_to_leader} points`);
+    }
+    const results = decisionLabText(details, "ul");
+    for (const entry of candidate.results) {
+      const scenario = scenarios.get(entry.scenario_id);
+      const unavailable = {missing_score: "Score unavailable for this area", not_ranked: "Area outside the scored results", scenario_insufficient: "Scenario had insufficient evidence", scenario_unavailable: "Scenario unavailable"};
+      const rank = entry.rank_min == null ? unavailable[entry.status] || "Rank unavailable" : entry.rank_min === entry.rank_max
+        ? `Rank ${entry.rank_min}` : `Tied across ranks ${entry.rank_min}–${entry.rank_max}`;
+      decisionLabText(results, "li", [decisionLabScenarioLabel(scenario), rank, entry.score == null ? null : `Score ${entry.score}`].filter(Boolean).join(" · "));
+    }
+  }
+  addDecisionDossier(details, candidate, context);
+}
+
+function renderDecisionLab(panel, result, params, signal) {
+  const {summary, scenarios, candidates, one_factor_flips: flips} = result;
+  const scenarioById = new Map(scenarios.map(scenario => [scenario.id, scenario]));
+  const candidateNames = new Map(candidates.map(candidate => [candidate.id, candidate.name]));
+  const dossiers = new Map((result.dossiers?.sites || []).map(site => [site.id, site]));
+  const context = {result, params, signal, dossiers};
+  const baseline = scenarioById.get(summary.baseline_id);
+  panel.replaceChildren();
+  decisionLabText(panel, "h3", "Decision brief");
+  if (typeof result.brief === "string") decisionLabText(panel, "p", result.brief).className = "decision-lab-finding";
+  const metrics = decisionLabText(panel, "dl");
+  metrics.className = "decision-lab-metrics";
+  for (const [label, value] of [
+    ["Scenarios tested", summary.scenario_count],
+    ["Comparable", summary.comparable_count],
+    ["Insufficient evidence", summary.insufficient_count],
+    ["Unavailable", summary.unavailable_count],
+  ]) {
+    const metric = decisionLabText(metrics, "div");
+    decisionLabText(metric, "dt", label);
+    decisionLabText(metric, "dd", String(value));
+  }
+
+  const basis = decisionLabText(panel, "details");
+  decisionLabText(basis, "summary", "Assumptions and evidence coverage");
+  if (baseline) decisionLabText(basis, "p", `Current search · ${decisionLabScenarioLabel(baseline)}`);
+  decisionLabText(basis, "p", [result.ranking_basis, result.release].filter(Boolean).join(" · "));
+  if (result.assumptions) {
+    const {borough, cuisine, service_style: serviceStyle, audience} = result.assumptions;
+    const scope = [borough || "All NYC", cuisine === "any" ? null : cuisine, serviceStyle, audience]
+      .filter(Boolean).map(value => value.replaceAll("_", " "));
+    decisionLabText(basis, "p", scope.join(" · "));
+  }
+  if (result.method_note) decisionLabText(basis, "p", result.method_note);
+  if (summary.coverage_changed_pair_count) decisionLabText(basis, "p", `The set of scored areas changed in ${summary.coverage_changed_pair_count} one-assumption comparisons. Shortlist moves below compare areas with a score on both sides.`);
+  if (summary.tied_cutoff_count) decisionLabText(basis, "p", "Equal scores at the cutoff can span several rank positions. The possible shortlist includes all areas tied there.");
+
+  const comparison = decisionLabText(panel, "details");
+  decisionLabText(comparison, "summary", "Results for each scenario");
+  const scenarioList = decisionLabText(comparison, "ul");
+  for (const scenario of scenarios) {
+    const item = decisionLabText(scenarioList, "li");
+    decisionLabText(item, "strong", `${decisionLabScenarioLabel(scenario)}${scenario === baseline ? " · Current search" : ""}`);
+    if (scenario.status !== "comparable") {
+      decisionLabText(item, "div", scenario.status === "insufficient" ? "Insufficient evidence to compare" : "Unavailable for comparison");
+      continue;
+    }
+    decisionLabText(item, "small", `${scenario.eligible_count.toLocaleString()} scored areas`);
+    const top = decisionLabText(item, "ul");
+    for (const row of scenario.displayed_top_three) decisionLabText(top, "li", `${row.name} · Score ${row.score}`);
+    if (scenario.cutoff_tied) decisionLabText(item, "small", "Other areas share the cutoff score.");
+  }
+
+  if (flips.length) {
+    const changes = decisionLabText(panel, "details");
+    decisionLabText(changes, "summary", "What changed the shortlist when one assumption moved");
+    const list = decisionLabText(changes, "ul");
+    const names = ids => ids.map(id => candidateNames.get(id) || id).join(", ");
+    for (const flip of flips) {
+      const before = decisionLabScenarioLabel(scenarioById.get(flip.before_id));
+      const after = decisionLabScenarioLabel(scenarioById.get(flip.after_id));
+      const item = decisionLabText(list, "li", `${before} → ${after}`);
+      if (flip.entered_ids.length) decisionLabText(item, "div", `Entered the possible shortlist · ${names(flip.entered_ids)}`);
+      if (flip.left_ids.length) decisionLabText(item, "div", `Left the possible shortlist · ${names(flip.left_ids)}`);
+    }
+  } else if (summary.matched_pair_count) {
+    decisionLabText(panel, "p", "No tested change to a single assumption altered the possible shortlist among comparable scenarios.");
+  }
+
+  if (candidates.length) {
+    decisionLabText(panel, "h3", "Areas to review");
+    const board = decisionLabText(panel, "div");
+    const load = decisionLabText(panel, "button");
+    load.type = "button";
+    load.className = "quiet-action";
+    let shown = 0;
+    const showMore = () => {
+      const next = candidates.slice(shown, shown + 16);
+      for (const candidate of next) renderDecisionCandidate(board, candidate, scenarioById, context);
+      shown += next.length;
+      load.hidden = shown === candidates.length;
+      load.textContent = `Show more areas (${shown} of ${candidates.length} shown)`;
+    };
+    load.addEventListener("click", showMore);
+    showMore();
+  }
+  const selected = dashboard && selectedId ? selectedLocation() : null;
+  if (result.snapshot_id && selected && selected.id === selectedId && /^\d{11}$/.test(selected.id) && !candidateNames.has(selected.id)) {
+    const area = decisionLabText(panel, "section");
+    decisionLabText(area, "h3", "Selected map area");
+    decisionLabText(area, "p", selected.name);
+    addDecisionDossier(area, selected, context);
+  }
+  for (const note of [result.limitations].flat().filter(Boolean)) decisionLabText(panel, "p", note);
+  panel.hidden = false;
+}
+
+function resetDecisionLab() {
+  decisionLabController?.abort();
+  decisionLabController = null;
+  const form = document.querySelector("#siteDecisionLabForm");
+  form.querySelector('button[type="submit"]').disabled = false;
+  form.removeAttribute("aria-busy");
+  document.querySelector("#siteDecisionLabStatus").textContent = "";
+  const panel = document.querySelector("#siteDecisionLabResult");
+  panel.hidden = true;
+  panel.replaceChildren();
+}
+
+async function runDecisionLab(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  resetDecisionLab();
+  const controller = new AbortController();
+  decisionLabController = controller;
+  const {signal} = controller;
+  const button = form.querySelector('button[type="submit"]');
+  const status = document.querySelector("#siteDecisionLabStatus");
+  const panel = document.querySelector("#siteDecisionLabResult");
+  const params = conceptParams().toString();
+  const fields = new FormData(form);
+  const changes = {
+    average_checks: [...new Set(fields.getAll("average_check").filter(Boolean).map(Number))],
+    dayparts: [...new Set(fields.getAll("daypart").filter(Boolean))],
+  };
+  form.setAttribute("aria-busy", "true");
+  button.disabled = true;
+  status.textContent = "Testing your assumptions…";
+  try {
+    const response = await fetch(`/api/site-brief/decision-lab?${params}`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, signal, body: JSON.stringify(changes),
+    });
+    const result = await response.json().catch(() => null);
+    if (signal.aborted) return;
+    if (params !== conceptParams().toString()) {
+      status.textContent = "Search settings changed. Run the Decision Lab again.";
+      return;
+    }
+    if (!response.ok || !result) throw new Error(result?.error || "Decision Lab is unavailable.");
+    renderDecisionLab(panel, result, params, signal);
+    status.textContent = "Decision Lab results are ready.";
+  } catch (error) {
+    if (!signal.aborted) status.textContent = error.message || "Decision Lab is unavailable.";
+  } finally {
+    if (!signal.aborted) {
+      button.disabled = false;
+      form.removeAttribute("aria-busy");
+    }
+  }
+}
+
+document.querySelector("#siteDecisionLabForm").addEventListener("submit", runDecisionLab);
+document.querySelector("#siteDecisionLabForm").addEventListener("input", () => {
+  if (!decisionLabController) return;
+  resetDecisionLab();
+  document.querySelector("#siteDecisionLabStatus").textContent = "Assumptions changed. Run the Decision Lab again.";
+});
+
+function setAdvisorChatBusy(busy) {
+  advisorChat.form.setAttribute("aria-busy", String(busy));
+  advisorChat.input.readOnly = busy;
+  advisorChat.send.disabled = busy;
+  document.querySelectorAll("[data-advisor-chat-prompt]").forEach(button => { button.disabled = busy; });
+}
+
+function clearAdvisorChat(status = "") {
+  advisorChat.controller?.abort();
+  advisorChat.controller = null;
+  advisorChat.query = null;
+  advisorChat.context = null;
+  advisorChat.thread.replaceChildren();
+  advisorChat.welcome.hidden = false;
+  advisorChat.input.value = "";
+  advisorChat.status.textContent = status;
+  setAdvisorChatBusy(false);
+}
+
+function syncAdvisorChatScope() {
+  advisorChat.scope.textContent = `Dashboard search · ${conceptName()} · ${state.preferredArea || "All NYC"}`;
+  if (advisorChat.query !== null && advisorChat.query !== advisorSearchKey()) {
+    clearAdvisorChat("Your dashboard search changed. Start a new conversation for the current search.");
+  }
+}
+
+function advisorSearchKey() {
+  const params = conceptParams();
+  params.delete("saved_id");
+  return params.toString();
+}
+
+function advisorEvidenceKey() {
+  return JSON.stringify([advisorSearchKey(), dashboard?.meta?.release_id || dashboard?.meta?.data_release,
+    dashboard?.meta?.model_version, dashboard?.scoring?.ranking_mode, dashboard?.customer_access_model?.artifact_id]);
+}
+
+function renderAdvisorChatActions(parent, items, description) {
+  if (!Array.isArray(items)) return;
+  const actions = document.createElement("div");
+  actions.className = "advisor-chat-prompts advisor-chat-actions";
+  actions.setAttribute("role", "group");
+  actions.setAttribute("aria-label", description);
+  for (const item of items) {
+    const {label, prompt} = item || {};
+    if (typeof label !== "string" || !label.trim() || typeof prompt !== "string" || !prompt.trim()) continue;
+    const button = decisionLabText(actions, "button", label);
+    button.type = "button";
+    button.className = "quiet-action";
+    button.dataset.advisorChatPrompt = prompt;
+  }
+  if (actions.childElementCount) parent.append(actions);
+}
+
+function renderAdvisorAreaComparison(parent, comparison) {
+  if (!Array.isArray(comparison?.groups) || !comparison.groups.length) return;
+  const section = decisionLabText(parent, "section");
+  section.className = "advisor-chat-area-comparison";
+  decisionLabText(section, "h4", comparison.metric_label || "Area comparison");
+  const groups = decisionLabText(section, "div");
+  groups.className = "advisor-chat-cards";
+  const score = value => Number.isFinite(value) ? value.toLocaleString("en-US", {maximumFractionDigits: 2}) : "Unavailable";
+  for (const group of comparison.groups) {
+    const item = decisionLabText(groups, "div");
+    item.className = "advisor-chat-card";
+    decisionLabText(item, "h5", group.label);
+    const stats = decisionLabText(item, "dl");
+    const range = Number.isFinite(group.low_score) && Number.isFinite(group.high_score)
+      ? `${score(group.low_score)}–${score(group.high_score)}` : "Unavailable";
+    for (const [label, value] of [["Median score", score(group.median_score)], ["Score range", range]]) {
+      const stat = decisionLabText(stats, "div");
+      decisionLabText(stat, "dt", label);
+      decisionLabText(stat, "dd", value);
+    }
+    const {matched_count: matched, eligible_count: eligible, scored_count: scored} = group;
+    const coverage = [matched, eligible, scored].every(Number.isInteger)
+      ? `${displayNumber(scored)} scored · ${displayNumber(eligible)} eligible · ${displayNumber(matched)} matched tracts`
+      : "Tract coverage unavailable";
+    decisionLabText(item, "small", coverage);
+  }
+}
+
+function advisorScenarioScore(value) {
+  return Number.isFinite(value) ? value.toLocaleString("en-US", {maximumFractionDigits: 2}) : "Unavailable";
+}
+
+function advisorScenarioRank(result) {
+  if (result?.status !== "ranked" || !Number.isInteger(result.rank_min) || !Number.isInteger(result.rank_max)) return "Rank unavailable";
+  return result.rank_min === result.rank_max ? `Rank ${result.rank_min}` : `Tied ranks ${result.rank_min}–${result.rank_max}`;
+}
+
+function renderAdvisorScenario(parent, scenario) {
+  if (!scenario) return;
+  const section = decisionLabText(parent, "section");
+  section.className = "advisor-chat-scenario";
+  section.setAttribute("aria-label", "Scenario comparison");
+  decisionLabText(section, "h4", "Compared settings");
+  const settings = decisionLabText(section, "dl");
+  for (const [label, value] of [["Comparison baseline", scenario.before_scope || scenario.before_label],
+    ["Preview", scenario.after_scope || scenario.after_label]]) {
+    const item = decisionLabText(settings, "div");
+    decisionLabText(item, "dt", label);
+    decisionLabText(item, "dd", value || "Unavailable");
+  }
+  if (Array.isArray(scenario.groups) && scenario.groups.length) {
+    const groups = decisionLabText(section, "div");
+    groups.className = "advisor-chat-cards";
+    for (const group of scenario.groups) {
+      const card = decisionLabText(groups, "div");
+      card.className = "advisor-chat-card";
+      decisionLabText(card, "h5", group.label);
+      for (const [label, run] of [["Baseline", group.before], ["Preview", group.after]]) {
+        decisionLabText(card, "p", `${label} median ${advisorScenarioScore(run?.median_score)}`);
+        decisionLabText(card, "small", `${Number.isInteger(run?.scored_count) ? displayNumber(run.scored_count) : "Unknown"} scored tracts`);
+      }
+      if (group.coverage_changed) decisionLabText(card, "small", "The set of scored tracts changed between runs.");
+    }
+  }
+}
+
+function renderAdvisorScenarioTarget(parent, target) {
+  if (!target) return;
+  const section = decisionLabText(parent, "div");
+  section.className = "advisor-chat-scenario-target";
+  const stats = decisionLabText(section, "dl");
+  for (const [label, run] of [["Baseline", target.before], ["Preview", target.after]]) {
+    const item = decisionLabText(stats, "div");
+    decisionLabText(item, "dt", label);
+    decisionLabText(item, "dd", `${advisorScenarioScore(run?.score)} · ${advisorScenarioRank(run)}`);
+  }
+  if (Number.isFinite(target.score_delta)) {
+    decisionLabText(section, "p", `Score change ${target.score_delta > 0 ? "+" : ""}${advisorScenarioScore(target.score_delta)}`);
+  }
+  if (Array.isArray(target.factors) && target.factors.length) {
+    const details = decisionLabText(section, "details");
+    decisionLabText(details, "summary", "Screening factors that changed");
+    const list = decisionLabText(details, "ul");
+    for (const factor of target.factors) {
+      decisionLabText(list, "li", `${factor.label}: ${advisorScenarioScore(factor.before)} → ${advisorScenarioScore(factor.after)}${factor.coverage_changed ? " (evidence coverage changed)" : ""}`);
+    }
+    decisionLabText(details, "small", "These are component scores; their changes do not add directly to the total score change.");
+  }
+}
+
+function renderAdvisorChatReply(result, turn) {
+  const reply = document.createElement("div");
+  reply.className = "advisor-chat-reply";
+  decisionLabText(reply, "strong", "Groundwork");
+  const answer = decisionLabText(reply, "p", result.answer);
+  answer.className = "advisor-chat-answer";
+  if (result.scope) {
+    const scopeLabel = result.temporary_calculation ? "Temporary rent calculation" : result.preview ? "Scenario preview" : "Conversation scope";
+    const scope = decisionLabText(reply, "p", `${scopeLabel} · ${result.scope}`);
+    scope.className = "advisor-chat-scope";
+  }
+  renderAdvisorAreaComparison(reply, result.area_comparison);
+  renderAdvisorScenario(reply, result.scenario);
+  if (result.cards?.length) {
+    const cards = decisionLabText(reply, "div");
+    cards.className = "advisor-chat-cards";
+    for (const card of result.cards) {
+      const item = decisionLabText(cards, "article");
+      item.className = "advisor-chat-card";
+      if (card.context_label) decisionLabText(item, "small", card.context_label);
+      decisionLabText(item, "h4", card.name);
+      if (card.label) decisionLabText(item, "small", card.label);
+      if (card.score != null) decisionLabText(item, "p", `Score ${card.score}`);
+      renderAdvisorScenarioTarget(item, result.scenario?.targets?.find(target => target.id === card.id));
+      renderAdvisorChatActions(item, card.actions, `Follow-up questions about ${card.name}`);
+      const dossier = card.dossier?.sites?.[0] || card.dossier;
+      if (dossier?.evidence?.length) {
+        const details = decisionLabText(item, "details");
+        decisionLabText(details, "summary", "Review evidence and property checks");
+        renderDecisionDossier(dossier, decisionLabText(details, "div"));
+      }
+    }
+  }
+  if (result.sources?.length) {
+    const details = decisionLabText(reply, "details");
+    details.className = "advisor-chat-sources";
+    decisionLabText(details, "summary", "Sources for this reply");
+    const list = decisionLabText(details, "ul");
+    for (const source of result.sources) {
+      const item = decisionLabText(list, "li");
+      addDecisionSource(item, source);
+      if (source.vintage) decisionLabText(item, "small", source.vintage);
+    }
+  }
+  renderAdvisorChatActions(reply, result.actions, "Suggested follow-up questions");
+  turn.append(reply);
+}
+
+async function sendAdvisorChat(rawMessage) {
+  if (advisorChat.controller || advisorModeControl.value !== "live") return;
+  const message = rawMessage.trim();
+  if (!message || message.length > advisorChat.input.maxLength) {
+    advisorChat.status.textContent = "Enter a question up to 500 characters.";
+    advisorChat.input.focus();
+    return;
+  }
+  syncAdvisorChatScope();
+  const query = conceptParams().toString();
+  advisorChat.query = advisorSearchKey();
+  const controller = new AbortController();
+  advisorChat.controller = controller;
+  const {signal} = controller;
+  const promptFocused = document.activeElement?.matches("[data-advisor-chat-prompt]");
+  const turn = decisionLabText(advisorChat.thread, "div");
+  turn.className = "advisor-chat-turn";
+  const question = decisionLabText(turn, "div");
+  question.className = "advisor-chat-question";
+  decisionLabText(question, "strong", "You");
+  decisionLabText(question, "p", message);
+  advisorChat.input.value = "";
+  advisorChat.welcome.hidden = true;
+  setAdvisorChatBusy(true);
+  if (promptFocused) advisorChat.thread.focus({preventScroll: true});
+  advisorChat.thread.scrollTop = advisorChat.thread.scrollHeight;
+  advisorChat.status.textContent = "Checking the available evidence…";
+  try {
+    const response = await fetch(`/api/site-brief/chat?${query}`, {
+      method: "POST", headers: {"Content-Type": "application/json"}, signal,
+      body: JSON.stringify({message, context: advisorChat.context, selected_id: /^\d{11}$/.test(selectedId || "") ? selectedId : null}),
+    });
+    const result = await response.json().catch(() => null);
+    if (signal.aborted) return;
+    syncAdvisorChatScope();
+    if (signal.aborted) return;
+    if (response.status === 409) {
+      clearAdvisorChat("The previous conversation expired or its data changed. Send your question to start again.");
+      advisorChat.input.value = message;
+      advisorChat.input.focus({preventScroll: true});
+      return;
+    }
+    if (!response.ok || typeof result?.answer !== "string" || !result.answer.trim()) {
+      throw new Error(result?.error || "The Advisor could not answer. Try sending your question again.");
+    }
+    const followReply = advisorChat.thread.scrollHeight - advisorChat.thread.scrollTop - advisorChat.thread.clientHeight <= 3;
+    renderAdvisorChatReply(result, turn);
+    advisorChat.context = typeof result.context === "string" ? result.context : null;
+    while (advisorChat.thread.children.length > 12) advisorChat.thread.firstElementChild.remove();
+    // Keep the beginning of a long answer visible, including on narrow displays.
+    // Preserve the reader’s position if they scrolled up during the request.
+    if (followReply) {
+      const delta = turn.getBoundingClientRect().top - advisorChat.thread.getBoundingClientRect().top;
+      advisorChat.thread.scrollTop += delta;
+    }
+    advisorChat.status.textContent = "";
+  } catch (error) {
+    if (signal.aborted) return;
+    turn.remove();
+    advisorChat.welcome.hidden = Boolean(advisorChat.thread.children.length);
+    advisorChat.input.value = message;
+    advisorChat.status.textContent = error.message || "The Advisor could not answer. Try sending your question again.";
+  } finally {
+    if (!signal.aborted) {
+      advisorChat.controller = null;
+      setAdvisorChatBusy(false);
+    }
+  }
+}
+
+advisorChat.form.addEventListener("submit", event => {
+  event.preventDefault();
+  sendAdvisorChat(advisorChat.input.value);
+});
+advisorChat.input.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!advisorChat.send.disabled) advisorChat.form.requestSubmit();
+  }
+});
+document.querySelector("#advisorChat").addEventListener("click", event => {
+  const prompt = event.target.closest("[data-advisor-chat-prompt]");
+  if (prompt) sendAdvisorChat(prompt.dataset.advisorChatPrompt);
+});
+document.querySelector("#advisorChatReset").addEventListener("click", () => {
+  clearAdvisorChat("New conversation ready.");
+  advisorChat.input.focus();
+});
+
+function resetAdvisorResults() {
+  advisorRevision++;
+  resetDecisionLab();
+  syncAdvisorChatScope();
+  document.querySelector("#siteScenarioResult").hidden = true;
+  document.querySelector("#siteScenarioStatus").textContent = "";
+  resetAdvisorBrief();
+  advisorResearchKey = advisorEvidenceKey();
+  advisorBriefKey = conceptParams().toString();
+}
+
+function resetAdvisorBrief() {
+  advisorEvidenceVersion = null;
+  document.querySelector("#polishSiteBrief").hidden = true;
+  document.querySelector("#siteBriefResult").hidden = true;
+  document.querySelector("#siteBriefStatus").hidden = true;
+}
+
+function syncAdvisorResults() {
+  syncAdvisorChatScope();
+  if (advisorResearchKey !== advisorEvidenceKey()) {
+    resetAdvisorResults();
+  } else if (advisorBriefKey !== conceptParams().toString()) {
+    advisorRevision++;
+    advisorBriefKey = conceptParams().toString();
+    resetAdvisorBrief();
+  }
+}
+
 function renderCompare() {
   const candidates = savedIds.map(id => allLocations().find(row => row.id === id)).filter(Boolean);
   const available = dashboard.locations.filter(row => !savedIds.includes(row.id));
-  const addControl = savedIds.length < 4 ? `<select id="addComparison" aria-label="Add Location To Comparison"><option value="">Add Location</option>${available.map(row => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join("")}</select>` : "";
+  const addControl = savedIds.length < 4 ? `<select id="addComparison" aria-label="Add location to comparison"><option value="">Add a location</option>${available.map(row => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join("")}</select>` : "";
   if (!candidates.length) {
-    document.querySelector("#compareBoard").innerHTML = `<div class="comparison-empty"><h3>No Saved Locations Yet</h3><p>Select locations from Explore or add one here.</p>${addControl}</div>`;
+    document.querySelector("#compareBoard").innerHTML = `<div class="comparison-empty"><h3>Compare saved locations</h3><p>Save up to four locations to compare their scores and market evidence.</p>${addControl}</div>`;
   } else {
     const rows = [
       ["Location Score", "opportunity"], ["Customer Access", "inverse_walkability"],
@@ -2000,20 +2872,24 @@ function renderCompare() {
     ];
     const leader = [...candidates].sort((a, b) => b.opportunity - a.opportunity)[0];
     const differential = candidates.length > 1 ? Math.max(...candidates.map(row => row.opportunity)) - Math.min(...candidates.map(row => row.opportunity)) : null;
+    const scoreSummary = differential === null ? "Add another location for a side-by-side comparison."
+      : differential === 0 ? "These locations have the same location score."
+      : `The highest and lowest location scores differ by ${differential} ${differential === 1 ? "point" : "points"}.`;
     document.querySelector("#compareBoard").innerHTML = `
-      <div class="comparison-toolbar"><span>${candidates.length} Of 4 Locations Saved</span>${addControl}</div>
-      <div class="comparison-scroll"><table class="comparison-table"><thead><tr><th scope="col">Measure</th>${candidates.map(row => `<th scope="col"><button type="button" class="comparison-place" data-open-id="${row.id}">${escapeHtml(row.name)}</button><button type="button" class="comparison-remove" data-remove-id="${row.id}" aria-label="Remove ${escapeHtml(row.name)}">×</button></th>`).join("")}</tr></thead><tbody>
+      <div class="comparison-toolbar"><span>${candidates.length} of 4 locations saved</span>${addControl}</div>
+      <div class="comparison-scroll" tabindex="0" role="region" aria-label="Saved location comparison"><table class="comparison-table" style="--location-count:${candidates.length}"><thead><tr><th scope="col">Measure</th>${candidates.map(row => `<th scope="col"><button type="button" class="comparison-place" data-open-id="${row.id}">${escapeHtml(row.name)}</button><button type="button" class="comparison-remove" data-remove-id="${row.id}" aria-label="Remove ${escapeHtml(row.name)}">×</button></th>`).join("")}</tr></thead><tbody>
       ${rows.map(([label, key]) => {
         const values = candidates.map(row => row[key]).filter(value => value != null);
         const max = Math.max(...values);
-        return `<tr><th scope="row">${label}</th>${candidates.map(row => `<td class="${row[key] != null && row[key] === max && candidates.length > 1 ? "comparison-best" : ""}">${row[key] ?? "--"}${key === "confidence_score" ? "%" : ""}</td>`).join("")}</tr>`;
+        const hasDifference = values.length > 1 && Math.min(...values) < max;
+        return `<tr><th scope="row">${label}</th>${candidates.map(row => `<td class="${hasDifference && row[key] === max ? "comparison-best" : ""}">${row[key] == null ? "—" : row[key] + (key === "confidence_score" ? "%" : "")}</td>`).join("")}</tr>`;
       }).join("")}
       <tr><th scope="row">Assessment Basis</th>${candidates.map(row => `<td>${assessmentBasis(row)}</td>`).join("")}</tr>
       <tr><th scope="row">Recorded Restaurants</th>${candidates.map(row => `<td>${displayNumber(row.market_profile?.active_restaurants)}</td>`).join("")}</tr>
       <tr><th scope="row">Local Residents</th>${candidates.map(row => `<td>${displayNumber(row.market_profile?.population)}</td>`).join("")}</tr>
       <tr><th scope="row">Nearby Jobs</th>${candidates.map(row => `<td>${displayNumber(row.market_profile?.jobs)}</td>`).join("")}</tr>
       </tbody></table></div>
-      <div class="comparison-summary"><strong>${escapeHtml(leader.name)}</strong><span>${candidates.length === 1 ? "Add Another Location For A Direct Comparison." : `${differential}-Point Spread In Location Scores. Compare The Underlying Customer, Access And Competition Measures Before Deciding.`}</span></div>`;
+      <div class="comparison-summary"><strong>${escapeHtml(leader.name)}</strong><span>${scoreSummary}</span></div>`;
   }
   document.querySelector("#addComparison")?.addEventListener("change", event => {
     if (event.target.value) toggleSavedLocation(event.target.value);
@@ -2036,7 +2912,7 @@ function renderLease() {
   const listingCount = candidates.filter(row => row.lead_type === "listing").length;
   const syntheticCount = candidates.filter(row => row.lead_type === "synthetic").length;
   const registryCount = candidates.filter(row => row.lead_type === "registry_record").length;
-  const filter = `<p class="property-intro">Explore modeled spaces, source-reported leads and historical registry records. These are different kinds of evidence; none confirms current availability.</p><details class="ranking-explanation"><summary>Why space match can differ from area score</summary><p>The existing synthetic match index combines 70% area score, 23% modeled space readiness/format fit and 7% budget fit. Sourced leads use area score after budget screening. Access-ranked searches use property access instead.</p></details><div class="property-toolbar"><span>${listingCount} Sourced Leads · ${syntheticCount} Synthetic Scenarios · ${registryCount} Registry Records</span><label class="property-record-filter">Record type<select id="propertyRecordType"><option value="opportunities" ${propertyView === "opportunities" ? "selected" : ""}>Spaces & scenarios</option><option value="listing" ${propertyView === "listing" ? "selected" : ""}>Sourced leads</option><option value="synthetic" ${propertyView === "synthetic" ? "selected" : ""}>Synthetic scenarios</option>${state.dealType !== "purchase" ? `<option value="registry_record" ${propertyView === "registry_record" ? "selected" : ""}>Registry research</option>` : ""}<option value="all" ${propertyView === "all" ? "selected" : ""}>All records</option></select></label></div>`;
+  const filter = `<p class="property-intro">Explore sourced leads, modeled spaces and historical storefront records. Confirm availability and terms with the source.</p><details class="ranking-explanation"><summary>Why space match can differ from area score</summary><p>The existing synthetic match index combines 70% area score, 23% modeled space readiness/format fit and 7% budget fit. Sourced leads use area score after budget screening. Access-ranked searches use property access instead.</p></details><div class="property-toolbar"><span>${listingCount} sourced lead${listingCount === 1 ? "" : "s"} · ${syntheticCount} modeled space${syntheticCount === 1 ? "" : "s"} · ${registryCount} registry record${registryCount === 1 ? "" : "s"}</span><label class="property-record-filter">Record type<select id="propertyRecordType"><option value="opportunities" ${propertyView === "opportunities" ? "selected" : ""}>Spaces & scenarios</option><option value="listing" ${propertyView === "listing" ? "selected" : ""}>Sourced leads</option><option value="synthetic" ${propertyView === "synthetic" ? "selected" : ""}>Synthetic scenarios</option>${state.dealType !== "purchase" ? `<option value="registry_record" ${propertyView === "registry_record" ? "selected" : ""}>Registry research</option>` : ""}<option value="all" ${propertyView === "all" ? "selected" : ""}>All records</option></select></label></div>`;
   if (state.dealType === "purchase" && propertyView === "registry_record") propertyView = "opportunities";
   if (propertyView === "opportunities") candidates = candidates.filter(row => row.lead_type !== "registry_record");
   else if (propertyView !== "all") candidates = candidates.filter(row => row.lead_type === propertyView);
@@ -2115,7 +2991,12 @@ function renderLease() {
       </article>
     `;
   }).join("") + (candidates.length > shown.length ? `<button class="quiet-action property-more" type="button" id="showMoreProperties">Show More · ${candidates.length - shown.length} Remaining</button>` : "");
-  document.querySelector("#showMoreProperties")?.addEventListener("click", () => { propertyVisible += 12; renderLease(); });
+  document.querySelector("#showMoreProperties")?.addEventListener("click", () => {
+    propertyVisible += 12;
+    renderLease();
+    const cards = document.querySelectorAll("#leaseBoard [data-property-card]");
+    cards[shown.length]?.querySelector("summary")?.focus();
+  });
   document.querySelectorAll("[data-property-map]").forEach(button => button.addEventListener("click", () => {
     const property = (dashboard.properties || []).find(row => row.id === button.dataset.propertyMap);
     if (!property) return;
@@ -2132,6 +3013,7 @@ function renderLease() {
 function bindPropertyFilters() {
   document.querySelector("#propertyRecordType")?.addEventListener("change", event => {
     propertyView = event.target.value; propertyVisible = 12; renderLease();
+    document.querySelector("#propertyRecordType").focus();
   });
   document.querySelectorAll("[data-property-view]").forEach(button => button.addEventListener("click", () => {
     propertyView = button.dataset.propertyView;
@@ -2249,7 +3131,8 @@ function syncSavedMenu() {
   try {
     const spend = state.priceMode === "tier" ? PRICE_DEFAULTS[state.priceTier] : state.averageCheck;
     const oldKey = `groundwork-menu-v1:${JSON.stringify([normalizeConceptText(conceptName()), state.cuisine, state.profile, state.dietary, spend])}`;
-    const stored = JSON.parse(localStorage.getItem(key) || localStorage.getItem(oldKey) || "[]");
+    // Pre-account menus belong to the guest workspace until its owner imports it.
+    const stored = JSON.parse(localStorage.getItem(key) || (!accountOwner && localStorage.getItem(oldKey)) || "[]");
     savedMenu = Array.isArray(stored) ? stored.filter(item => item && typeof item.id === "string" &&
       typeof item.name === "string" && menuSections.includes(item.section)).slice(0, 100) : [];
     if (!localStorage.getItem(key) && savedMenu.length) localStorage.setItem(key, JSON.stringify(savedMenu));
@@ -2346,14 +3229,14 @@ function renderMenu() {
   renderMenuSuggestions();
   const groups = menuSections.map(section => [section, savedMenu.filter(item => item.section === section)]).filter(([, items]) => items.length);
   document.querySelector("#menuSaved").innerHTML = groups.length ? groups.map(([section, items]) => `
-    <div class="menu-saved-section"><h4>${section}</h4>${items.map(item => `<div class="menu-saved-item" data-menu-id="${escapeHtml(item.id)}">
+    <div class="menu-saved-section"><h4>${section}</h4>${items.map((item, index) => `<div class="menu-saved-item" data-menu-id="${escapeHtml(item.id)}">
       <label class="menu-item-name"><span class="sr-only">Dish Name</span><input data-menu-name maxlength="80" value="${escapeHtml(item.name)}" aria-label="Dish Name" /></label>
       <select data-menu-section aria-label="Section For ${escapeHtml(item.name)}">${menuSections.map(option => `<option${option === section ? " selected" : ""}>${option}</option>`).join("")}</select>
       <label class="menu-price"><small>Menu Price</small><span>$</span><input type="number" data-menu-price min="0" max="1000" step="0.01" value="${escapeHtml(item.price ?? "")}" placeholder="0.00" aria-label="Planned Price For ${escapeHtml(item.name)}" /></label>
       <label class="menu-price"><small>Ingredient Cost</small><span>$</span><input type="number" data-menu-cost min="0" max="1000" step="0.01" value="${escapeHtml(item.cost ?? "")}" placeholder="0.00" aria-label="Ingredient Cost Per Portion For ${escapeHtml(item.name)}" /></label>
       <span class="menu-margin" title="Menu price minus ingredient cost; excludes labor, rent and other expenses">${Number(item.price) > 0 && item.cost !== "" && item.cost != null ? `${money(Number(item.price) - Number(item.cost))} / Portion` : "—"}</span>
       <div class="menu-item-tools"><button type="button" data-recipe-edit="${escapeHtml(item.id)}" class="quiet-action">Recipe Cost</button><button type="button" data-menu-duplicate="${escapeHtml(item.id)}" class="quiet-action">Duplicate</button></div>
-      <div class="menu-order"><button type="button" data-menu-move="up" aria-label="Move ${escapeHtml(item.name)} Up" title="Move Up">↑</button><button type="button" data-menu-move="down" aria-label="Move ${escapeHtml(item.name)} Down" title="Move Down">↓</button></div>
+      <div class="menu-order"><button type="button" data-menu-move="up" ${index === 0 ? "disabled" : ""} aria-label="Move ${escapeHtml(item.name)} Up" title="Move Up">↑</button><button type="button" data-menu-move="down" ${index === items.length - 1 ? "disabled" : ""} aria-label="Move ${escapeHtml(item.name)} Down" title="Move Down">↓</button></div>
       <button type="button" class="menu-remove" data-menu-remove title="Remove ${escapeHtml(item.name)}" aria-label="Remove ${escapeHtml(item.name)}">×</button>
       <input class="menu-note" type="text" data-menu-note maxlength="200" value="${escapeHtml(item.note || "")}" placeholder="Description shown on menu" aria-label="Description For ${escapeHtml(item.name)}" />
     </div>`).join("")}</div>`).join("") : '<div class="menu-empty">No Dishes Added Yet.</div>';
@@ -2437,12 +3320,12 @@ function renderEconomicsCharts(result) {
   document.querySelector("#editEconomicsInputs").addEventListener("click", () => {
     const editor = document.querySelector("#economicsEditor"); editor.open = true; editor.scrollIntoView({block:"start",behavior:"smooth"});
   });
-  const colors = getComputedStyle(document.documentElement);
-  const text = colors.getPropertyValue("--text").trim() || "#38515a";
-  const line = colors.getPropertyValue("--line").trim() || "#d6e1e8";
   const series = (name,rows,x,y,color,dash=[])=>({label:name,data:rows.map(row=>({x:row[x],y:row[y]})),borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:0,pointHitRadius:10,borderDash:dash,tension:0});
   const draw = (id,datasets,xTitle,yTitle) => {
-    economicsCharts.push(new Chart(document.querySelector(`#${id}`),{type:"line",data:{datasets},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{intersect:false,mode:"nearest"},plugins:{legend:{labels:{color:text,boxWidth:12,font:{size:11}}},tooltip:{callbacks:{label:context=>`${context.dataset.label}: ${money(context.parsed.y)}`}}},scales:{x:{type:"linear",title:{display:true,text:xTitle,color:text},ticks:{color:text,maxTicksLimit:6},grid:{color:line}},y:{title:{display:true,text:yTitle,color:text},ticks:{color:text,maxTicksLimit:6},grid:{color:line}}}}}));
+    const options = financialChartOptions(xTitle, yTitle);
+    options.scales.x.type = "linear";
+    options.interaction.mode = "nearest";
+    economicsCharts.push(new Chart(document.getElementById(id), {type: "line", data: {datasets}, options}));
   };
   const rows = result.volume_curve;
   const mainSeries = [series("Revenue",rows,"covers","revenue","#15836e"),series("Total cost",rows,"covers","total_cost","#c44b55")];
@@ -2476,11 +3359,14 @@ function exportMenu() {
 }
 
 function renderPanels() {
+  updateAdvisorChrome();
   renderAnalysisNavigation();
   const section = ["lease", "finance", "menu"].includes(activeView) ? "lease" : ["workspace", "reports", "layers", "settings"].includes(activeView) ? "reports" : "discover";
   document.querySelectorAll("[data-section-view]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.sectionView === section)));
   document.querySelectorAll(".nav-group").forEach(group => group.classList.toggle("has-active-tab", !!group.querySelector(".is-active")));
-  document.querySelector(".workspace")?.classList.toggle("is-discover", activeView === "discover");
+  const workspace = document.querySelector(".workspace");
+  workspace?.classList.toggle("is-discover", activeView === "discover");
+  workspace?.classList.toggle("is-settings", activeView === "settings");
   document.querySelectorAll("[data-panel]").forEach((panel) => {
     panel.classList.toggle("is-hidden", panel.dataset.panel !== activeView);
   });
@@ -2507,6 +3393,7 @@ function renderAll() {
   renderMarketProfile();
   renderCustomerAccess();
   renderCompare();
+  syncAdvisorResults();
   renderLease();
   renderWhitespace();
   renderFinance();
@@ -2521,12 +3408,11 @@ function renderAll() {
 
 function renderConceptChrome() {
   const name = conceptName();
-  const titles = {discover: "Location Search", scorecard: "Market Profile", access: "Customer Access", whitespace: "Competition", compare: "Location Comparison", lease: "Property Search", finance: "Operating Economics", menu: "Menu Studio", workspace: "Business Plan", reports: "Decision Report", layers: "Sources & Coverage", settings: "Workspace Settings"};
+  const titles = {discover: "Location Search", scorecard: "Market Profile", access: "Customer Access", whitespace: "Competition", compare: "Location Comparison", advisor: "Site Advisor", lease: "Property Search", finance: "Operating Economics", menu: "Menu Studio", workspace: "Business Plan", reports: "Decision Report", layers: "Sources & Coverage", settings: "Workspace Settings"};
   document.querySelector("#workspaceTitle").textContent = titles[activeView] || "Explore NYC";
   document.title = `${titles[activeView] || "Location Search"} | Groundwork NYC`;
   document.querySelector("#activeConceptName").textContent = name;
   document.querySelector("#sampleNotice").hidden = !sampleMode;
-  document.querySelector("#briefSkip").textContent = sampleMode ? "Explore a sample" : "Cancel";
   document.querySelector("#activeFormat").textContent = `${dealLabel(state.dealType)} · ${profileLabel(state.profile)}`;
   document.querySelector("#activeCuisine").textContent = state.cuisine === "custom"
     ? (document.querySelector("#briefCustomCuisine").value.trim() || "Other Cuisine") : cuisineLabel();
@@ -2688,12 +3574,28 @@ function syncBriefControls() {
 }
 
 function closeBrief() {
-  document.querySelector("#briefOverlay").classList.remove("is-open");
+  const overlay = document.querySelector("#briefOverlay");
+  const hadFocus = overlay.contains(document.activeElement);
+  overlay.classList.remove("is-open");
+  if (!document.querySelector("#welcomeOverlay").classList.contains("is-open")) {
+    document.querySelector(".app-frame").inert = false;
+    if (hadFocus) document.querySelector("#briefEditButton").focus();
+  }
 }
 
 function openBrief() {
   syncBriefControls();
-  document.querySelector("#briefOverlay").classList.add("is-open");
+  const overlay = document.querySelector("#briefOverlay");
+  overlay.classList.add("is-open");
+  const onboarding = !entryHasSavedBrief && !entryHasSubmitted;
+  if (onboarding) restoreEntryDraft();
+  entryForm.inert = false;
+  const skip = document.querySelector("#briefSkip");
+  if (onboarding && accountOwner) skip.textContent = "Sign out";
+  if (!document.querySelector("#welcomeOverlay").classList.contains("is-open")) {
+    document.querySelector(".app-frame").inert = true;
+    document.querySelector("#briefTitle").focus({preventScroll: true});
+  }
 }
 
 function applyBrief() { submitEntryBrief(); }
@@ -2801,7 +3703,12 @@ document.querySelector("#financeScenarioForm").addEventListener("submit", event 
 });
 
 document.querySelector("#briefSkip").addEventListener("click", () => {
+  if (accountOwner && !entryHasSavedBrief && !entryHasSubmitted) {
+    document.querySelector("#logoutForm").requestSubmit();
+    return;
+  }
   closeBrief();
+  if (!dashboard) loadDashboard();
 });
 
 document.querySelector("#briefEditButton").addEventListener("click", () => {
@@ -2861,6 +3768,7 @@ document.querySelector("#savedBriefs").addEventListener("click", event => {
     state.ideaChoice = typeof brief.ideaChoice === "string" ? brief.ideaChoice : "";
     briefFields.forEach(key => { if (typeof brief[key] === typeof state[key]) state[key] = brief[key]; });
     sampleMode = false; entryHasSavedBrief = true;
+    persistBrief();
     selectedId = null; selectedPropertyId = null;
     syncBriefControls();
     selectView("discover");
@@ -2873,21 +3781,6 @@ document.querySelector("#savedBriefs").addEventListener("click", event => {
     queueWorkspaceSync();
   }
 });
-document.querySelectorAll("[data-auth-mode]").forEach(button => button.addEventListener("click", () => {
-  const signup = button.dataset.authMode === "signup";
-  document.querySelector("#authForm").action = `/auth/${signup ? "signup" : "login"}`;
-  document.querySelector("#confirmField").hidden = !signup;
-  document.querySelector("#confirmField input").required = signup;
-  document.querySelector("#authForm input[name=password]").autocomplete = signup ? "new-password" : "current-password";
-  document.querySelector(".auth-submit").textContent = signup ? "Create Account" : "Log In";
-  document.querySelectorAll("[data-auth-mode]").forEach(choice => choice.setAttribute("aria-pressed", String(choice === button)));
-}));
-document.querySelector(`[data-auth-mode="${document.querySelector("#authForm").action.endsWith("/signup") ? "signup" : "login"}"]`)?.click();
-document.querySelectorAll("[data-auth-open]").forEach(button => button.addEventListener("click", () => {
-  document.querySelector(`[data-auth-mode="${button.dataset.authOpen}"]`).click();
-  document.querySelector("#welcomeOverlay").classList.add("is-open");
-}));
-document.querySelector("#closeAccessButton")?.addEventListener("click", () => document.querySelector("#welcomeOverlay").classList.remove("is-open"));
 document.querySelectorAll("[data-logout]").forEach(button => button.addEventListener("click", async () => {
   button.disabled = true;
   clearTimeout(workspaceSyncTimer);
@@ -2898,10 +3791,19 @@ document.querySelectorAll("[data-logout]").forEach(button => button.addEventList
 setTheme(dashboardThemeChoice, false);
 updateConceptImage(state.cuisine);
 loadConceptImages();
-initializeWorkspace();
-initializePlanningControls();
-initializeMenuLab();
-initializeBusinessWorkspace();
+if (advisorPreview) selectView("advisor");
+function initializeDashboardModules({showBrief = true} = {}) {
+  if (dashboardModulesInitialized) return;
+  dashboardModulesInitialized = true;
+  workspaceInitialization = initializeWorkspace({showBrief});
+  initializePlanningControls();
+  initializeMenuLab();
+  initializeBusinessWorkspace();
+}
+if (advisorPreview === "live" || (!advisorPreview && window.GROUNDWORK_ACCESS)) {
+  const settingsResponse = document.querySelector("[data-auth-settings-response]");
+  initializeDashboardModules({showBrief: advisorPreview !== "live" && !settingsResponse});
+}
 setActiveLayer(activeLayer);
 
 document.querySelector("#recommendationLimit").addEventListener("change", event => {

@@ -2,14 +2,18 @@
 
 from datetime import date
 from functools import lru_cache
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "codes") not in sys.path:
     sys.path.append(str(ROOT / "codes"))
+from access_paths import access_manifest, bundle_path
+
 DEFAULT_ACCESS_CONFIG = ROOT / "data/output/customer_access_dashboard/dashboard_access.json"
 
 
@@ -28,10 +32,10 @@ def parameters(concept):
 class CustomerAccessInference:
     def __init__(self, config):
         import pandas as pd
-        self.runs = {key: Path(config[key]) for key in ("tract_run", "property_run")}
+        self.runs = {key: bundle_path(config[key]) for key in ("tract_run", "property_run")}
         self.manifests, self.candidates = {}, {}
         for kind, path in self.runs.items():
-            manifest = json.loads((path / "manifest.json").read_text())
+            manifest = access_manifest(path)
             if manifest["schema"] != "customer-access-features-v1":
                 raise ValueError("Unsupported accessibility bundle")
             self.manifests[kind] = manifest
@@ -67,9 +71,6 @@ class CustomerAccessInference:
                 "visit_forecast": None, "assessment_type": "Uncalibrated customer-access index"}
 
     def attach(self, locations, properties, concept):
-        # Compute the two full-inventory surfaces once per concept, not per row.
-        self.table("tract_run", parameters(concept), date.today().isoformat())
-        self.table("property_run", parameters(concept), date.today().isoformat())
         for row in locations:
             assessment = self.assessment("tract_run", row["geoid"], concept)
             row["customer_access"] = assessment
@@ -125,6 +126,12 @@ def _engine(config_text, signature):
     return CustomerAccessInference(json.loads(config_text))
 
 
+@lru_cache(maxsize=4)
+def master_digest(path, revision):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def access_engine(config_path=DEFAULT_ACCESS_CONFIG):
     try:
         text = Path(config_path).read_text()
@@ -132,14 +139,30 @@ def access_engine(config_path=DEFAULT_ACCESS_CONFIG):
         if config.get("schema") != "dashboard-customer-access-v1":
             raise ValueError("Unsupported dashboard-access configuration")
         paths = [Path(config_path)]
+        # The shipped pointer must describe the master used by discovery.
+        active_master = None
+        if Path(config_path).resolve() == DEFAULT_ACCESS_CONFIG.resolve():
+            integrated = ROOT / "data/integrated"
+            default = integrated / "current"
+            if not default.is_dir():
+                default = integrated / "restaurant_bar_location_data_ready"
+            active_master = Path(os.environ.get("GROUNDWORK_DATA_DIR", default)).expanduser() / "master_tract_features.csv"
         for kind in ("tract_run", "property_run"):
-            run = Path(config[kind])
+            run = bundle_path(config[kind])
             manifest_path = run / "manifest.json"
-            manifest = json.loads(manifest_path.read_text())
+            manifest = access_manifest(run)
+            if active_master is not None:
+                stat = active_master.stat()
+                if master_digest(active_master, (stat.st_ino, stat.st_size, stat.st_ctime_ns)) != manifest["sources"]["master"]["sha256"]:
+                    raise ValueError("Accessibility snapshot belongs to a different master release")
             paths += [manifest_path, run / "routes.npz"]
             paths += [Path(manifest["sources"][name]["path"]) for name in ("master", "listings")]
-        signature = tuple((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in paths)
-        return _engine(text, signature), {"status": "available"}
+        def signature_for(path):
+            stat = path.stat()
+            return str(path), stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns
+        signature = tuple(signature_for(path) for path in paths)
+        identity = hashlib.sha256(repr(signature).encode()).hexdigest()
+        return _engine(text, signature), {"status": "available", "artifact_id": identity}
     except (OSError, ValueError, KeyError, TypeError, ImportError):
         return None, {"status": "unavailable", "basis": "Customer-access snapshot unavailable", "calibrated": False}
 
@@ -148,8 +171,7 @@ def attach_access(locations, properties, concept, config_path=DEFAULT_ACCESS_CON
     engine, status = access_engine(config_path)
     if engine is not None:
         try:
-            status = engine.attach(locations, properties, concept)
-            return status
+            return {**status, **engine.attach(locations, properties, concept)}
         except (OSError, ValueError, KeyError, TypeError, ImportError):
             status = {"status": "unavailable", "basis": "Customer-access snapshot requires review", "calibrated": False}
     for row in locations:

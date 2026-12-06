@@ -1,0 +1,84 @@
+{% set signing_up = auth_mode == 'signup' %}
+{% set recovery = auth_mode in ('verify', 'forgot', 'reset') %}
+{% set entry_titles = {'verify': 'Verify your email', 'forgot': 'Reset your password', 'reset': 'Choose a new password'} %}
+<section class="welcome-overlay {{ 'is-open' if not access or recovery or (access == 'guest' and (auth_error or auth_notice|default(false))) else '' }}" id="welcomeOverlay" inert aria-labelledby="welcomeTitle" aria-modal="true" role="dialog">
+  <div class="welcome-card">
+    <div class="welcome-photo" aria-hidden="true"></div>
+    <div class="welcome-content">
+      <div class="welcome-brand-row">
+        <div class="welcome-brand"><b aria-hidden="true">GW</b><span>Groundwork</span></div>
+        {% if access == 'guest' %}<button type="button" id="closeAccessButton" class="auth-link">Back to workspace</button>{% endif %}
+      </div>
+      <div class="auth-heading">
+        <h1 id="welcomeTitle" tabindex="-1">{{ entry_titles.get(auth_mode, 'Find your place in New York.') }}</h1>
+        {% if not recovery %}<p>Shape your restaurant idea and explore locations across New York City.</p>{% endif %}
+      </div>
+      {% if auth_error and auth_mode != 'settings' %}<p class="auth-error" role="alert" tabindex="-1">{{ auth_error }}</p>{% endif %}
+      {% if auth_notice|default(false) and auth_mode != 'settings' %}<p class="auth-notice" role="status" tabindex="-1">{{ auth_notice }}</p>{% endif %}
+      {% if recovery %}{% include "auth_recovery.html" %}{% endif %}
+      <div class="auth-access" {% if recovery %}hidden{% endif %}>
+        <div class="auth-signin">
+          <div class="auth-switch" role="group" aria-label="Account options">
+            <button type="button" data-auth-mode="login" data-action="{{ url_for('auth_action', action='login') }}" aria-pressed="{{ 'false' if signing_up else 'true' }}">Sign in</button>
+            <button type="button" data-auth-mode="signup" data-action="{{ url_for('auth_action', action='signup') }}" aria-pressed="{{ 'true' if signing_up else 'false' }}">Create account</button>
+          </div>
+          {% if access != 'account' and not recovery %}
+            {% with google_mode='signin' %}{% include "auth_google.html" %}{% endwith %}
+            <div class="auth-divider"><span>or continue with email</span></div>
+          {% endif %}
+          <form id="authForm" method="post" action="{{ url_for('auth_action', action='signup' if signing_up else 'login') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+            {% if account_profile is defined %}
+              <label class="control-field" id="authNameField" {% if not signing_up %}hidden{% endif %}><span>Display name</span><input name="display_name" autocomplete="name" maxlength="100" value="{{ request.form.get('display_name', '') }}" {% if signing_up %}required{% else %}disabled{% endif %} /></label>
+            {% endif %}
+            <label class="control-field"><span>Email address</span><input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ auth_email|default(request.form.get('email', '') if auth_error else '') }}" required maxlength="254" /></label>
+            <div class="control-field">
+              <label for="authPassword">Password</label>
+              <div class="auth-password">
+                <input id="authPassword" name="password" type="password" autocomplete="{{ 'new-password' if signing_up else 'current-password' }}" required maxlength="{{ 38 if signing_up else 128 }}" {% if signing_up %}minlength="{{ password_min_length }}" aria-describedby="authPasswordHint"{% endif %} />
+                <button type="button" class="auth-link auth-reveal" aria-controls="authPassword">Show password</button>
+              </div>
+              <small id="authPasswordHint" {% if not signing_up %}hidden{% endif %}>Use {{ password_min_length }} to 38 characters.</small>
+            </div>
+            {% if auth_error and 'previous groundwork password' in auth_error|lower %}
+              <label class="control-field" id="legacyPasswordField"><span>Previous Groundwork password</span><input name="legacy_password" type="password" autocomplete="off" maxlength="128" aria-describedby="legacyPasswordHint" /><small id="legacyPasswordHint">Enter the password you used before the account upgrade to reconnect your saved workspace.</small></label>
+            {% endif %}
+            <label class="control-field" id="confirmField" {% if not signing_up %}hidden{% endif %}><span>Confirm password</span><input name="confirmation" type="password" autocomplete="new-password" minlength="{{ password_min_length }}" maxlength="38" {% if signing_up %}required{% else %}disabled{% endif %} /></label>
+            <button class="auth-primary auth-submit" type="submit">{{ 'Create account' if signing_up else 'Sign in' }}</button>
+          </form>
+          {% if account_profile is defined %}
+            <button type="button" class="auth-link auth-recovery-link" data-recovery-open="forgot" {% if signing_up %}hidden{% endif %}>Forgot password?</button>
+          {% endif %}
+        </div>
+        {% if account_profile is defined %}
+          <form class="auth-profile" data-forgot-form method="post" action="{{ url_for('auth_action', action='forgot') }}" hidden>
+            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+            <label><span>Email address</span><input type="email" name="email" maxlength="254" autocomplete="email" required /></label>
+            <button type="submit" class="auth-primary">Send reset link</button>
+            <button type="button" class="auth-link" data-recovery-cancel>Back to sign in</button>
+          </form>
+        {% endif %}
+        {% if access != 'guest' %}
+          <form method="post" action="{{ url_for('auth_action', action='guest') }}" class="guest-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+            {% if advisor_preview %}<input type="hidden" name="advisor" value="{{ advisor_preview }}" />{% endif %}
+            <button type="submit" class="auth-secondary">Continue as guest</button>
+            <p>Guest work is saved in this browser.</p>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+{% if access == 'account' and guest_transfer_available|default(false) %}
+  <dialog class="auth-transfer" id="guestTransfer" aria-labelledby="guestTransferTitle" aria-describedby="guestTransferDescription" data-auto-open="{{ 'false' if auth_mode == 'settings' or advisor_preview|default(false) else 'true' }}" data-workspace-url="{{ url_for('account_workspace', _method='GET') }}" data-transfer-url="{{ url_for('account_workspace', _method='POST') }}">
+    <h2 id="guestTransferTitle" tabindex="-1" autofocus>Import your guest work?</h2>
+    <p id="guestTransferDescription">Copy your guest briefs, saved locations, menus, and plans into this account. An empty workspace can also resume your unfinished brief on this browser.</p>
+    <p class="auth-error" role="alert" tabindex="-1" hidden></p>
+    <div class="auth-transfer-actions">
+      <button type="button" class="auth-secondary" data-transfer-dismiss>Not now</button>
+      <button type="button" class="auth-primary" data-transfer-confirm>Import guest work</button>
+    </div>
+  </dialog>
+{% endif %}

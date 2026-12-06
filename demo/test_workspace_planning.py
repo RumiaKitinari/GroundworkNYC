@@ -1,7 +1,8 @@
 """Private, durable planning workspaces and strict scenario validation."""
+import unittest
 from copy import deepcopy
 
-from test_auth import AuthTests
+from test_auth import AuthClientMixin
 from workspace_schema import valid_plans
 
 INPUTS = {"monthly_rent": 6000, "monthly_fixed": 12000, "operating_days": 26,
@@ -9,19 +10,9 @@ INPUTS = {"monthly_rent": 6000, "monthly_fixed": 12000, "operating_days": 26,
           "elasticity": 1.5, "congestion_cost": 5, "profit_target": 500}
 
 
-class PlanningWorkspaceTests(AuthTests):
-    def signup(self, client, email):
-        client.get("/")
-        with client.session_transaction() as session:
-            token = session["csrf_token"]
-        self.assertEqual(client.post("/auth/signup", data={"email": email, "password": "correct-password", "confirmation": "correct-password", "csrf_token": token}).status_code, 302)
-        client.get("/")
-        with client.session_transaction() as session:
-            return session["csrf_token"]
-
+class PlanningWorkspaceTests(AuthClientMixin, unittest.TestCase):
     def test_plans_survive_new_login_and_are_isolated(self):
-        import app as module
-        token = self.signup(self.client, "first@example.com")
+        self.signup(self.client, "first@example.com")
         workspace = {"active_brief": None, "briefs": [], "shortlists": {}, "menus": {},
                      "profile": {"display_name": "Chef One", "company": "Cafe"},
                      "plans": {"concept": {"property_ids": ["synthetic-1"], "selected_property_id": "synthetic-1",
@@ -30,18 +21,17 @@ class PlanningWorkspaceTests(AuthTests):
                              "recipe": {"portions": 1, "waste_pct": 0, "lines": [{"name": "Tea", "quantity": 1, "unit": "bag", "unit_cost": 1}]}}},
                          "planning_inputs": {"opening_cash": 150000, "scenario_name": "Expected"},
                          "checklist": {"property_visit": True, "funding": False}}}}
-        response = self.client.put("/api/workspace", json={"revision": 0, "workspace": workspace}, headers={"X-CSRF-Token": token})
+        response = self.write_workspace(self.client, workspace, 0)
         self.assertEqual(response.status_code, 200, response.json)
-        other = module.app.test_client()
+        other = self.new_client()
         self.signup(other, "second@example.com")
         self.assertIsNone(other.get("/api/workspace").json["workspace"])
-        fresh = module.app.test_client()
-        fresh.get("/")
-        with fresh.session_transaction() as session:
-            token = session["csrf_token"]
-        fresh.post("/auth/login", data={"email": "first@example.com", "password": "correct-password", "csrf_token": token})
-        self.assertEqual(fresh.get("/api/workspace").json["workspace"], workspace)
-        self.assertEqual(fresh.get("/api/workspace").headers["Cache-Control"], "no-store")
+        fresh = self.new_client()
+        login = self.auth(fresh, "login", email="first@example.com", password="correct-password")
+        self.assertEqual(login.status_code, 302)
+        restored = fresh.get("/api/workspace")
+        self.assertEqual(restored.json["workspace"], workspace)
+        self.assertEqual(restored.headers["Cache-Control"], "no-store")
 
     def test_invalid_plans_rejected(self):
         valid = {"concept": {"draft": INPUTS}}

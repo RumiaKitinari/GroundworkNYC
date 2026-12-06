@@ -7,3 +7,4 @@ numpy==2.0.2
 Flask==3.0.3
 networkx>=3.2,<4
 shapely==2.1.2
+certifi>=2024.7.4

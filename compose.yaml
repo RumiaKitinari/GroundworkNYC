@@ -39,6 +39,7 @@ services:
       DATABASE_URL: postgresql://groundwork:${POSTGRES_PASSWORD}@db:5432/groundwork
       REDIS_URL: redis://redis:6379/0
       GROUNDWORK_SECRET_KEY: ${GROUNDWORK_SECRET_KEY:?Set GROUNDWORK_SECRET_KEY in .env}
+      GROUNDWORK_PUBLIC_ORIGIN: ${GROUNDWORK_PUBLIC_ORIGIN:-}
       APP_ENV: ${APP_ENV:-development}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
     volumes:

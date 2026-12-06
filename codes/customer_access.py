@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import sqlite3
 
+from access_paths import access_manifest
+
 import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix
@@ -207,7 +209,7 @@ def load_access_bundle(directory, prediction_date):
     """Load identified, checksummed routes for prospective feature experiments."""
     from datetime import date
     directory = Path(directory)
-    manifest = json.loads((directory / "manifest.json").read_text())
+    manifest = access_manifest(directory)
     if manifest.get("schema") != "customer-access-features-v1":
         raise ValueError("Unsupported customer-access manifest")
     if not date.fromisoformat(manifest["as_of"]) <= date.fromisoformat(str(prediction_date)) <= date.today():
