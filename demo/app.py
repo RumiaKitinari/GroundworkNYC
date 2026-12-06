@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import math
 import os
@@ -9,13 +10,17 @@ import sqlite3
 from collections import defaultdict
 from copy import deepcopy
 from contextlib import closing
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from statistics import mean, median
 from urllib.parse import urlparse
-from flask import Flask, Response, jsonify, render_template, request, send_from_directory, redirect, session, url_for
-from werkzeug.security import generate_password_hash, check_password_hash
+from flask import Flask, Response, g, jsonify, request, send_from_directory, redirect, session, url_for
+from itsdangerous import BadData, URLSafeTimedSerializer
+from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.middleware.proxy_fix import ProxyFix
+from account_auth import AccountAuth, SESSION_SECONDS, mail_origin, open_accounts, safe_equal, secret_key
 from scoring import CUISINES, Concept, ScreeningModel, MODEL_VERSION, resolve_concept
 from evaluation import evaluation_status, run_evaluation
 from osm_network import WalkingNetwork
@@ -26,7 +31,13 @@ from rent_benchmarks import load_rent_benchmarks
 from generate_synthetic_properties import load_published_inventory
 from survival_inference import DEFAULT_CONFIG, attach_model, model_state
 from customer_access_inference import DEFAULT_ACCESS_CONFIG, attach_access, access_engine
-from evidence_policy import catalog as evidence_catalog, property_policy, attach_runtime_policy
+from evidence_policy import VERSION as EVIDENCE_POLICY_VERSION, catalog as evidence_catalog, property_policy, attach_runtime_policy
+from advisor_dossier import build_dossier
+from advisor_chat import parse_message, resolve_pending
+from advisor_chat_answers import compose_answer, compose_area_answer
+from advisor_chat_state import active_view as chat_active_view, transition as chat_transition, scenario_actions
+from decision_lab import analyze_scenarios, scenario_grid
+from site_advisor import build_evidence, compare_rankings, evidence_version, published_sample, scenario_arguments, screening_factor_changes, site_brief
 
 
 app = Flask(__name__)
@@ -34,24 +45,25 @@ app.config["SURVIVAL_CONFIG"] = os.environ.get("GROUNDWORK_SURVIVAL_CONFIG", str
 app.config["CUSTOMER_ACCESS_CONFIG"] = str(DEFAULT_ACCESS_CONFIG)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-INSTANCE_DIR = PROJECT_ROOT / "instance"
-INSTANCE_DIR.mkdir(exist_ok=True)
+INSTANCE_DIR = Path(os.environ.get("GROUNDWORK_INSTANCE_DIR", PROJECT_ROOT / "instance")).expanduser().resolve()
+INSTANCE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
 INSTANCE_DIR.chmod(0o700)
-SECRET_PATH = INSTANCE_DIR / "flask-secret.key"
-if not SECRET_PATH.exists():
-    SECRET_PATH.write_text(secrets.token_hex(32))
-    SECRET_PATH.chmod(0o600)
-app.secret_key = os.environ.get("GROUNDWORK_SECRET_KEY") or SECRET_PATH.read_text().strip()
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+PRODUCTION = os.environ.get("APP_ENV") == "production"
+if PRODUCTION and not mail_origin():
+    raise RuntimeError("Set GROUNDWORK_PUBLIC_ORIGIN to the external HTTPS origin in production.")
+app.secret_key = secret_key(INSTANCE_DIR / "flask-secret.key", PRODUCTION)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=PRODUCTION,
+    PERMANENT_SESSION_LIFETIME=timedelta(seconds=SESSION_SECONDS), SESSION_REFRESH_EACH_REQUEST=False,
+    MAX_CONTENT_LENGTH=1_000_000,
+)
+if os.environ.get("GROUNDWORK_TRUST_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 ACCOUNTS_PATH = INSTANCE_DIR / "accounts.sqlite3"
 
 
 def account_db():
-    connection = sqlite3.connect(ACCOUNTS_PATH)
-    ACCOUNTS_PATH.chmod(0o600)
-    connection.execute("CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL)")
-    connection.execute("CREATE TABLE IF NOT EXISTS account_workspaces (account_id INTEGER PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, FOREIGN KEY(account_id) REFERENCES accounts(id))")
-    return connection
+    return open_accounts(ACCOUNTS_PATH)
 
 
 WORKSPACE_BRIEF_FIELDS = {
@@ -67,7 +79,10 @@ def valid_workspace(payload):
     required = {"active_brief", "briefs", "shortlists", "menus"}
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - required - {"plans", "profile"}:
         return False
-    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 500_000:
+    try:
+        if len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")) > 500_000:
+            return False
+    except (ValueError, RecursionError):
         return False
 
     def brief_ok(brief):
@@ -124,10 +139,23 @@ def csrf_token():
     return session["csrf_token"]
 
 
-def csrf_valid():
-    saved = session.get("csrf_token", "")
-    submitted = request.form.get("csrf_token", "")
-    return bool(saved and submitted) and secrets.compare_digest(saved, submitted)
+auth = AccountAuth(lambda: account_db(), csrf_token)
+
+
+@app.before_request
+def load_account():
+    if request.endpoint in {"index", "auth_action", "auth_link", "firebase_action", "account_workspace"}:
+        auth.load_session()
+
+
+@app.after_request
+def protect_responses(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    if PRODUCTION:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    if response.mimetype == "text/html":
+        response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
 
 BASELINE_DATA_DIR = PROJECT_ROOT / "data" / "integrated" / "restaurant_bar_location_data_ready"
 CURRENT_DATA_LINK = PROJECT_ROOT / "data" / "integrated" / "current"
@@ -362,12 +390,58 @@ def integrated_directory() -> Path:
     return directory.resolve()
 
 
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
+
+
+@app.get("/readyz")
+def readyz():
+    # Exercise the same release loader as discovery, including its revision cache.
+    # Query application tables so an empty file cannot pass the storage check.
+    try:
+        with closing(account_db()) as db:
+            db.execute("SELECT id FROM accounts LIMIT 1").fetchone()
+            db.execute("SELECT revision FROM account_workspaces LIMIT 1").fetchone()
+        if not integrated_package()["tracts"]:
+            raise ValueError("Empty release")
+    except (sqlite3.Error, OSError, ValueError, KeyError):
+        return {"status": "unavailable"}, 503
+    return {"status": "ready"}
+
+
+@app.cli.command("init-accounts")
+def init_accounts_command():
+    """Apply pending account migrations before starting workers."""
+    with closing(account_db()) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+    print(f"Account schema version {version}")
+
+
 def integrated_package() -> dict:
     return _load_integrated_package(integrated_directory())
 
 
-@lru_cache(maxsize=2)
 def _load_integrated_package(directory: Path) -> dict:
+    files = [directory / name for name in (
+        "master_tract_features.csv", "entities/current_restaurants.csv", "source_catalog.csv",
+        "entities/current_storefronts.csv", "entities/subway_stations_weekly_activity.csv",
+        "feature_readiness.csv",
+    )]
+    return _read_integrated_package(directory, tuple(file_revision(path) for path in files))
+
+
+def file_revision(path: Path) -> tuple:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def revision_id(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
+@lru_cache(maxsize=2)
+def _read_integrated_package(directory: Path, revisions: tuple) -> dict:
     master_rows = read_csv(directory / "master_tract_features.csv")
     restaurants = read_csv(directory / "entities" / "current_restaurants.csv")
     sources = read_csv(directory / "source_catalog.csv")
@@ -433,6 +507,8 @@ def _load_integrated_package(directory: Path) -> dict:
         "subway_vintage": next((row["vintage"] for row in sources if row.get("source") == "MTA ridership"), "Nearest station · one complete week"),
         "readiness": read_csv(directory / "feature_readiness.csv"),
         "data_release": directory.name,
+        "release_id": revision_id(str(directory), revisions, MODEL_VERSION, EVIDENCE_POLICY_VERSION),
+        "directory": directory,
         "data_path": str(directory.relative_to(PROJECT_ROOT)) if directory.is_relative_to(PROJECT_ROOT) else f"external/{directory.name}",
         "screening_model": ScreeningModel(eligible_rows, restaurants),
         "bounds": {
@@ -866,8 +942,9 @@ REPORTS = [
 ]
 
 
-def tuned_locations(profile: str, rent_cap: int, borough: str = "", concept: Concept | None = None, limit: int | None = 24) -> list[dict]:
-    package = integrated_package()
+def tuned_locations(profile: str, rent_cap: int, borough: str = "", concept: Concept | None = None,
+                    limit: int | None = 24, *, package: dict | None = None) -> list[dict]:
+    package = integrated_package() if package is None else package
     rows = package["tracts"]
     if borough:
         rows = [row for row in rows if row.get("borough") == borough]
@@ -891,8 +968,10 @@ def score_comparison(locations: list[dict], borough: str, sort_by: str) -> dict:
             "definition": f"All evidence-eligible scored tracts in {borough or 'New York City'} for the active concept, format, price, audience and trading-period settings; before the 35-result response cap. Missing scores excluded. Property budgets and transaction filters apply to property inventory, not tract eligibility."}
 
 
-def matching_properties(locations: list[dict], deal_type: str, rent_cap: int, purchase_budget: int, concept: Concept | None = None, profile: str | None = None) -> list[dict]:
-    package = integrated_package()
+def matching_properties(locations: list[dict], deal_type: str, rent_cap: int, purchase_budget: int,
+                        concept: Concept | None = None, profile: str | None = None, *,
+                        package: dict | None = None, include_site_evidence: bool = True) -> list[dict]:
+    package = integrated_package() if package is None else package
     location_lookup = {location["geoid"]: location for location in locations}
     properties = []
     listing_paths = [path for path in (LISTINGS_PATH, LISTINGS_PATH.parent / "public_opportunities.csv") if path.is_file()]
@@ -990,7 +1069,8 @@ def matching_properties(locations: list[dict], deal_type: str, rent_cap: int, pu
             "broker_contact": None, "source_url": None, "checked_at": None,
         })
     if deal_type == "purchase":
-        return add_site_evidence(select_property_candidates(properties), package, concept)
+        return (add_site_evidence(select_property_candidates(properties), package, concept)
+                if include_site_evidence else properties)
     seen_bbls = set()
     storefronts = sorted(
         package["storefronts"],
@@ -1047,7 +1127,8 @@ def matching_properties(locations: list[dict], deal_type: str, rent_cap: int, pu
                 "zip_code": listing.get("zip_code") or listing.get("postcode"),
             }
         )
-    return add_site_evidence(select_property_candidates(properties), package, concept)
+    return (add_site_evidence(select_property_candidates(properties), package, concept)
+            if include_site_evidence else properties)
 
 
 def select_property_candidates(properties: list[dict]) -> list[dict]:
@@ -1087,7 +1168,7 @@ def add_site_evidence(properties: list[dict], package: dict, concept: Concept | 
     return properties
 
 
-def data_feeds() -> list[dict]:
+def data_feeds(package=None) -> list[dict]:
     feeds = [
         {
             "name": row.get("source") or "Source",
@@ -1097,7 +1178,7 @@ def data_feeds() -> list[dict]:
             "coverage": row.get("coverage") or "Not Specified",
             "url": public_url(row.get("url")),
         }
-        for row in integrated_package()["sources"]
+        for row in (integrated_package() if package is None else package)["sources"]
     ]
     rent = load_rent_benchmarks(PROJECT_ROOT / "data")
     if rent["status"] == "available" and not any(feed["name"] == "NYC Storefront Rent Statistics" for feed in feeds):
@@ -1120,7 +1201,7 @@ def data_feeds() -> list[dict]:
         if fresh_rows:
             feeds.append({"name": "NYCHA Store Leasing Opportunities", "vintage": max(row["checked_at"] for row in fresh_rows),
                           "grain": "Source-Reported Individual Storefronts", "purpose": "Public Lease Offers; Availability Requires Confirmation",
-                          "coverage": f"{len(fresh_rows)} Manually Checked Restaurant-Ready " + ("Opportunity" if len(fresh_rows) == 1 else "Opportunities"),
+                          "coverage": f"{len(fresh_rows)} Source-Listed Retail " + ("Opportunity" if len(fresh_rows) == 1 else "Opportunities"),
                           "url": "https://www.nyc.gov/site/nycha/business/store-leasing-available-properties.page"})
     scenarios = load_published_inventory(SYNTHETIC_PROPERTIES_PATH)
     if scenarios:
@@ -1199,91 +1280,126 @@ def recommendation_for(score: int, confidence: int, risks: list[str]) -> str:
 
 @app.route("/")
 def index():
-    return render_template("index.html", access=session.get("access"), email=session.get("email"), csrf=csrf_token(), auth_error=None, auth_mode="login")
+    return auth.render()
+
+
+@app.get("/auth/action")
+def firebase_action():
+    action = {"verifyEmail": "verify", "resetPassword": "reset",
+              "verifyAndChangeEmail": "verify", "recoverEmail": "verify"}.get(request.args.get("mode"))
+    return auth.link_page(action, request.args.get("oobCode", ""))
+
+
+@app.get("/auth/<any(verify,reset):action>")
+def auth_link(action):
+    return auth.link_page(action, request.args.get("token", ""))
 
 
 @app.post("/auth/<action>")
 def auth_action(action):
-    if action not in {"login", "signup", "guest", "logout"}:
-        return "Not found", 404
-    if not csrf_valid():
-        return "Invalid CSRF token. Reload the page and try again.", 400
-    if action == "logout":
-        session.clear()
-        return redirect(url_for("index"))
-    if action == "guest":
-        session.clear()
-        session["access"] = "guest"
-        return redirect(url_for("index"))
-    email = request.form.get("email", "").strip().lower()
-    password = request.form.get("password", "")
-    error = None
-    if len(email) > 254 or "@" not in email or email.startswith("@") or email.endswith("@"):
-        error = "Enter a valid email address."
-    elif not 8 <= len(password) <= 128:
-        error = "Password must be 8-128 characters."
-    elif action == "signup" and password != request.form.get("confirmation", ""):
-        error = "Passwords do not match."
-    if not error:
-        with closing(account_db()) as connection, connection:
-            if action == "signup":
-                try:
-                    cursor = connection.execute("INSERT INTO accounts (email, password_hash) VALUES (?, ?)", (email, generate_password_hash(password)))
-                    account_id = cursor.lastrowid
-                except sqlite3.IntegrityError:
-                    error = "An account with this email already exists."
-            else:
-                row = connection.execute("SELECT id, password_hash FROM accounts WHERE email=?", (email,)).fetchone()
-                if not row or not check_password_hash(row[1], password):
-                    error = "Email or password is incorrect."
-                else:
-                    account_id = row[0]
-    if error:
-        return render_template("index.html", access=None, email=None, csrf=csrf_token(), auth_error=error, auth_mode=action), 400
-    session.clear()
-    session["access"] = "account"
-    session["account_id"] = account_id
-    session["email"] = email
-    return redirect(url_for("index"))
+    return auth.action(action)
 
 
+def private_workspace_response(body, status=200):
+    response = jsonify(body)
+    response.headers["Cache-Control"] = "no-store"
+    return response, status
+
+
+def merge_guest_workspace(saved, guest):
+    # Account values take precedence. Keep existing items first when reaching a workspace limit.
+    merged = {
+        "active_brief": saved["active_brief"] or guest["active_brief"],
+        "briefs": list(saved["briefs"]),
+        "shortlists": deepcopy(saved["shortlists"]),
+        "menus": deepcopy(saved["menus"]),
+        "plans": dict(saved.get("plans", {})),
+    }
+    for brief in [*guest["briefs"], *([guest["active_brief"]] if guest["active_brief"] else [])]:
+        if len(merged["briefs"]) < 50 and brief not in merged["briefs"]:
+            merged["briefs"].append(brief)
+    for field, item_limit in (("shortlists", 4), ("menus", 100)):
+        for key, items in guest[field].items():
+            if key not in merged[field] and len(merged[field]) == 100:
+                continue
+            destination = merged[field].setdefault(key, [])
+            item_key = (lambda item: item["id"]) if field == "menus" else (lambda item: item)
+            existing = {item_key(item) for item in destination}
+            for item in items:
+                identity = item_key(item)
+                if len(destination) < item_limit and identity not in existing:
+                    destination.append(item)
+                    existing.add(identity)
+    for key, plan in guest.get("plans", {}).items():
+        if len(merged["plans"]) < 50:
+            merged["plans"].setdefault(key, plan)
+    if not merged["plans"] and "plans" not in saved and "plans" not in guest:
+        del merged["plans"]
+    if "profile" in saved or "profile" in guest:
+        merged["profile"] = {**guest.get("profile", {}), **saved.get("profile", {})}
+    return merged
+
+
+@app.route("/api/workspace/transfer", methods=["POST", "DELETE"])
 @app.route("/api/workspace", methods=["GET", "PUT"])
 def account_workspace():
-    if session.get("access") != "account" or not session.get("account_id"):
-        return jsonify({"error": "Log in to save your workspace."}), 401
-    account_id = session["account_id"]
-    if request.method == "PUT":
-        token = request.headers.get("X-CSRF-Token", "")
-        if not token or not secrets.compare_digest(token, session.get("csrf_token", "")):
-            return jsonify({"error": "Invalid CSRF token."}), 403
-        if request.content_length is not None and request.content_length > 550_000:
-            return jsonify({"error": "Workspace is too large."}), 413
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict) or not valid_workspace(body.get("workspace")):
-            return jsonify({"error": "Invalid workspace data."}), 400
-        expected_revision = body.get("revision")
-        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
-            return jsonify({"error": "Invalid workspace revision."}), 400
-        with closing(account_db()) as connection, connection:
-            # Lock before checking the revision so concurrent tabs cannot both overwrite it.
-            connection.execute("BEGIN IMMEDIATE")
-            current = connection.execute("SELECT revision FROM account_workspaces WHERE account_id=?", (account_id,)).fetchone()
-            revision = current[0] if current else 0
-            if revision != expected_revision:
-                return jsonify({"error": "Workspace changed in another session.", "revision": revision}), 409
-            payload = json.dumps(body["workspace"], ensure_ascii=False, separators=(",", ":"))
-            connection.execute(
-                "INSERT INTO account_workspaces(account_id, payload, revision) VALUES (?, ?, ?) "
-                "ON CONFLICT(account_id) DO UPDATE SET payload=excluded.payload, revision=excluded.revision",
-                (account_id, payload, revision + 1),
-            )
-        response = jsonify({"revision": revision + 1})
-    else:
+    account = g.get("account")
+    if not account:
+        return private_workspace_response({"error": "Log in to save your workspace."}, 401)
+    account_id = account["id"]
+    if request.method == "GET":
         with closing(account_db()) as connection:
             row = connection.execute("SELECT payload, revision FROM account_workspaces WHERE account_id=?", (account_id,)).fetchone()
-        response = jsonify({"workspace": json.loads(row[0]) if row else None, "revision": row[1] if row else 0})
-    response.headers["Cache-Control"] = "no-store"
-    return response
+        return private_workspace_response({"workspace": json.loads(row["payload"]) if row else None, "revision": row["revision"] if row else 0})
+
+    if not safe_equal(session.get("csrf_token", ""), request.headers.get("X-CSRF-Token", "")):
+        return private_workspace_response({"error": "Invalid CSRF token."}, 403)
+    transfer = request.method in {"POST", "DELETE"}
+    if request.method != "DELETE":
+        if request.content_length is not None and request.content_length > 550_000:
+            return private_workspace_response({"error": "Workspace is too large."}, 413)
+        try:
+            body = request.get_json(silent=True)
+            valid = isinstance(body, dict) and valid_workspace(body.get("workspace"))
+        except (RecursionError, ValueError):
+            valid = False
+        if not valid:
+            return private_workspace_response({"error": "Invalid workspace data."}, 400)
+        expected_revision = body.get("revision")
+        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
+            return private_workspace_response({"error": "Invalid workspace revision."}, 400)
+        workspace = body["workspace"]
+
+    with closing(account_db()) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not auth.session_is_current(connection, account_id):
+            return private_workspace_response({"error": "Log in again to continue."}, 401)
+        if request.method == "DELETE":
+            if not auth.consume_transfer(connection, account_id):
+                return private_workspace_response({"error": "Guest transfer is unavailable for this session."}, 403)
+            return private_workspace_response({"dismissed": True})
+        current = connection.execute("SELECT payload, revision FROM account_workspaces WHERE account_id=?", (account_id,)).fetchone()
+        revision = current["revision"] if current else 0
+        if revision != expected_revision:
+            return private_workspace_response({"error": "Workspace changed in another session.", "revision": revision}, 409)
+        if transfer:
+            if not auth.consume_transfer(connection, account_id):
+                return private_workspace_response({"error": "Guest transfer is unavailable for this session."}, 403)
+            saved = json.loads(current["payload"]) if current else {"active_brief": None, "briefs": [], "shortlists": {}, "menus": {}}
+            workspace = merge_guest_workspace(saved, workspace)
+            if not valid_workspace(workspace):
+                connection.rollback()
+                return private_workspace_response({"error": "The combined workspace is too large."}, 413)
+        payload = json.dumps(workspace, ensure_ascii=False, separators=(",", ":"))
+        connection.execute(
+            "INSERT INTO account_workspaces(account_id, payload, revision) VALUES (?, ?, ?) "
+            "ON CONFLICT(account_id) DO UPDATE SET payload=excluded.payload, revision=excluded.revision",
+            (account_id, payload, revision + 1),
+        )
+    result = {"revision": revision + 1}
+    if transfer:
+        result["workspace"] = workspace
+    return private_workspace_response(result)
 
 
 PROFILE_RESIDENT_FIELDS = ("population_2024", "population_under_18_2024", "population_65_plus_2024",
@@ -1669,57 +1785,116 @@ def map_restaurants():
 
 @app.route("/api/dashboard")
 def dashboard():
-    try:
-        resolution = resolve_concept(request.args)
-        concept = Concept(**resolution["concept"])
-        rent_cap = int(request.args.get("rent_cap", "18000"))
-        purchase_budget = int(request.args.get("purchase_budget", "3000000"))
-        if not 2000 <= rent_cap <= 100000:
-            raise ValueError("Monthly budget must be between $2,000 and $100,000.")
-        if not 100000 <= purchase_budget <= 50000000:
-            raise ValueError("Purchase budget must be between $100,000 and $50 million.")
-        deal_type = request.args.get("deal_type", "lease")
-        if deal_type not in {"lease", "purchase", "either"}:
-            raise ValueError("Choose lease, purchase, or both.")
-        finance = operating_scenario(request.args, rent_cap, concept.average_check, deal_type)
-    except ValueError as error:
-        return jsonify({"error": str(error)}), 400
-    concept_name = (request.args.get("concept_name", "Restaurant Concept") or "Restaurant Concept").strip()[:80]
-    profile = resolution["profile"]
-    borough = request.args.get("borough", "")
+    return _dashboard(request.args)
+
+
+@dataclass(frozen=True)
+class DashboardInputs:
+    resolution: dict
+    concept: Concept
+    rent_cap: int
+    purchase_budget: int
+    deal_type: str
+    borough: str
+    sort_by: str
+    finance: dict
+
+    @property
+    def profile(self):
+        return self.resolution["profile"]
+
+
+def dashboard_inputs(args):
+    resolution = resolve_concept(args)
+    concept = Concept(**resolution["concept"])
+    rent_cap = int(args.get("rent_cap", "18000"))
+    purchase_budget = int(args.get("purchase_budget", "3000000"))
+    if not 2000 <= rent_cap <= 100000:
+        raise ValueError("Monthly budget must be between $2,000 and $100,000.")
+    if not 100000 <= purchase_budget <= 50000000:
+        raise ValueError("Purchase budget must be between $100,000 and $50 million.")
+    deal_type = args.get("deal_type", "lease")
+    if deal_type not in {"lease", "purchase", "either"}:
+        raise ValueError("Choose lease, purchase, or both.")
+    borough = args.get("borough", "")
     if borough not in {"", "Brooklyn", "Queens", "Manhattan", "Bronx", "Staten Island"}:
-        borough = ""
-    ranked_locations = tuned_locations(profile, rent_cap, borough, concept, limit=None)
+        raise ValueError("Choose a supported borough or explicitly select all NYC.")
+    sort_by = args.get("sort_by", "opportunity")
+    if sort_by not in {"opportunity", "inverse_walkability"}:
+        raise ValueError("Choose a supported location ranking.")
+    finance = operating_scenario(args, rent_cap, concept.average_check, deal_type)
+    return DashboardInputs(resolution, concept, rent_cap, purchase_budget, deal_type, borough, sort_by, finance)
+
+
+def saved_tract_ids(args):
+    return list(dict.fromkeys(value for value in args.getlist("saved_id")[:4]
+                              if len(value) == 11 and value.isascii() and value.isdigit()))
+
+
+def rank_locations(inputs, package, *, with_access=False, prediction_cache=None):
+    concept = inputs.concept
+    ranked_locations = tuned_locations(inputs.profile, inputs.rent_cap, inputs.borough, concept,
+                                       limit=None, package=package)
     if not ranked_locations:
-        return jsonify({"locations": [], "properties": [], "error": "No locations have sufficient evidence within the selected area.",
-                        "decision_status": "insufficient_location_evidence", "constraints_relaxed": False,
-                        "evidence_policy": evidence_catalog()})
+        return [], {"ranking_mode": "screening", "status": "no_eligible_tracts"}, {"status": "not_assessed"}
     ranked_locations, survival_status = attach_model(
-        ranked_locations, [row for row in integrated_package()["tracts"]
-                           if not borough or row.get("borough") == borough],
-        concept.cuisine, app.config["SURVIVAL_CONFIG"])
-    access_status = attach_access(ranked_locations, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
+        ranked_locations, [row for row in package["tracts"]
+                           if not inputs.borough or row.get("borough") == inputs.borough],
+        concept.cuisine, app.config["SURVIVAL_CONFIG"], prediction_cache=prediction_cache)
+    access_status = {"status": "not_assessed"}
+    if with_access or inputs.sort_by == "inverse_walkability":
+        access_status = attach_access(ranked_locations, [], concept, app.config["CUSTOMER_ACCESS_CONFIG"])
     for row in ranked_locations:
         attach_runtime_policy(row)
-    sort_by = request.args.get("sort_by", "opportunity")
-    if sort_by not in {"opportunity", "inverse_walkability"}:
-        return jsonify({"error": "Choose a supported location ranking."}), 400
-    if sort_by == "inverse_walkability":
-        if access_status["status"] != "available":
-            return jsonify({"error": "Customer-access rankings are currently unavailable."}), 503
+    if inputs.sort_by == "inverse_walkability" and access_status["status"] == "available":
         ranked_locations.sort(key=lambda row: (row["inverse_walkability"] is not None,
                                                row["inverse_walkability"] or 0), reverse=True)
-        access_status["ranking_changed"] = True
-    locations = ranked_locations[:35]
+        access_status = {**access_status, "ranking_changed": True}
+    return ranked_locations, survival_status, access_status
+
+
+def rank_snapshot(inputs, package, rows, survival, access):
+    mode = survival["ranking_mode"]
+    if inputs.sort_by == "inverse_walkability":
+        basis_id = revision_id("customer_access", access.get("artifact_id"), access.get("version"), access.get("as_of"))
+    elif mode.startswith("survival_"):
+        basis_id = revision_id(mode, survival.get("model_version"), survival.get("artifact_id"), survival.get("gap_id"))
+    else:
+        basis_id = revision_id(mode, MODEL_VERSION, EVIDENCE_POLICY_VERSION)
+    return {"locations": rows, "scoring": {"ranking_mode": mode, "basis_id": basis_id},
+            "meta": {"sort_by": inputs.sort_by, "data_release": package["data_release"],
+                     "release_id": package["release_id"], "concept": inputs.concept.public()}}
+
+
+def _dashboard(args, *, advisor_snapshot=False):
+    try:
+        inputs = dashboard_inputs(args)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    concept, profile, resolution = inputs.concept, inputs.profile, inputs.resolution
+    rent_cap, purchase_budget, deal_type = inputs.rent_cap, inputs.purchase_budget, inputs.deal_type
+    borough, sort_by, finance = inputs.borough, inputs.sort_by, inputs.finance
+    concept_name = (args.get("concept_name", "Restaurant Concept") or "Restaurant Concept").strip()[:80]
+    package = integrated_package()
+    ranked_locations, survival_status, access_status = rank_locations(inputs, package, with_access=not advisor_snapshot)
+    if sort_by == "inverse_walkability" and access_status["status"] not in {"available", "not_assessed"}:
+        return jsonify({"error": "Customer-access rankings are currently unavailable."}), 503
+    scored_locations = ([row for row in ranked_locations if row.get("inverse_walkability") is not None]
+                        if sort_by == "inverse_walkability" else ranked_locations)
+    if not scored_locations:
+        return jsonify({"locations": [], "properties": [], "error": "No locations have sufficient evidence within the selected area and ranking method.",
+                        "decision_status": "insufficient_location_evidence", "constraints_relaxed": False,
+                        "evidence_policy": evidence_catalog()})
+    if advisor_snapshot:
+        keys = ("id", "name", "opportunity", "inverse_walkability", "score_components")
+        rows = [{key: row.get(key) for key in keys} for row in scored_locations]
+        return jsonify(rank_snapshot(inputs, package, rows, survival_status, access_status))
+    locations = scored_locations[:35]
     best = locations[0]
-    requested_ids = list(dict.fromkeys(
-        value for value in request.args.getlist("saved_id")[:4]
-        if len(value) == 11 and value.isdigit()
-    ))
+    requested_ids = saved_tract_ids(args)
     ranked_lookup = {row["id"]: row for row in ranked_locations}
     missing_ids = set(requested_ids) - ranked_lookup.keys()
     if missing_ids:
-        package = integrated_package()
         for row in package["tracts"]:
             if row["geoid"] in missing_ids:
                 ranked_lookup[row["geoid"]] = real_location_from_tract(row, profile, rent_cap, package, concept)
@@ -1730,7 +1905,7 @@ def dashboard():
     avg_confidence = round(sum(row["confidence_score"] for row in locations) / len(locations))
     finance["purchase_budget"] = purchase_budget
     finance["average_check"] = concept.average_check
-    properties = matching_properties(ranked_locations, deal_type, rent_cap, purchase_budget, concept, profile)
+    properties = matching_properties(ranked_locations, deal_type, rent_cap, purchase_budget, concept, profile, package=package)
     attach_access([], properties, concept, app.config["CUSTOMER_ACCESS_CONFIG"])
     if sort_by == "inverse_walkability":
         properties.sort(key=lambda row: (row.get("customer_access", {}).get("index") is not None,
@@ -1748,7 +1923,7 @@ def dashboard():
             "property_locations": property_locations,
             "selected": best["id"],
             "comparison": score_comparison(ranked_locations, borough, sort_by),
-            "feeds": data_feeds(),
+            "feeds": data_feeds(package),
             "whitespace": market_gap_rows(locations),
             "vendor_windows": VENDOR_WINDOWS,
             "properties": properties,
@@ -1777,7 +1952,7 @@ def dashboard():
                 "source_url": rent_data["source_url"], "retrieved_at": rent_data.get("retrieved_at"),
                 "tracts_with_reported_median": rent_data.get("tracts_with_reported_median", 0),
                 "by_geoid": {row["id"]: rent_by_geoid[row["id"]]
-                             for row in locations + saved_locations if row["id"] in rent_by_geoid},
+                             for row in locations + saved_locations + property_locations if row["id"] in rent_by_geoid},
             },
             "meta": {
                 "project": "Groundwork NYC",
@@ -1792,12 +1967,628 @@ def dashboard():
                 "deal_type": deal_type,
                 "borough": borough or "All NYC",
                 "sort_by": sort_by,
-                "primary_dataset": f"{integrated_package()['data_path']}/master_tract_features.csv",
-                "data_release": integrated_package()["data_release"],
+                "primary_dataset": f"{package['data_path']}/master_tract_features.csv",
+                "data_release": package["data_release"],
+                "release_id": package["release_id"],
                 "unsupported_values": unsupported_values(properties),
             },
         }
     )
+
+
+@app.get("/site-advisor-preview")
+def site_advisor_preview():
+    return redirect(url_for("index", advisor="sample"))
+
+
+ADVISOR_BODY_LIMIT = 10_000
+ADVISOR_JSON_DEPTH = 4
+
+
+def advisor_wording_enabled():
+    mode = os.environ.get("GROUNDWORK_ADVISOR_OLLAMA")
+    if mode is not None:
+        return mode == "1"
+    if os.environ.get("APP_ENV") == "production" or request.is_secure:
+        return False
+    loopback = {"127.0.0.1", "::1"}
+    if request.remote_addr not in loopback or any(header in request.headers for header in
+            ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto")):
+        return False
+    try:
+        host_url = request.host_url
+        origin = request.headers.get("Origin")
+        return (urlparse(host_url).hostname in loopback | {"localhost"}
+                and (origin is None or origin == host_url.rstrip("/")))
+    except ValueError:
+        return False
+
+
+@app.context_processor
+def advisor_template_context():
+    return {"advisor_wording": advisor_wording_enabled()}
+
+
+def advisor_json(view):
+    @wraps(view)
+    def parse_payload():
+        if not request.is_json:
+            return jsonify({"error": "Send a JSON request."}), 415
+        if len(request.query_string) > ADVISOR_BODY_LIMIT:
+            return jsonify({"error": "The Advisor search parameters are too large."}), 414
+        if request.content_length is not None and request.content_length > ADVISOR_BODY_LIMIT:
+            return jsonify({"error": "The Advisor request is too large."}), 413
+        try:
+            body = request.stream.read(ADVISOR_BODY_LIMIT + 1)
+        except RequestEntityTooLarge:
+            return jsonify({"error": "The Advisor request is too large."}), 413
+        if len(body) > ADVISOR_BODY_LIMIT:
+            return jsonify({"error": "The Advisor request is too large."}), 413
+        try:
+            payload = app.json.loads(body)
+        except (ValueError, RecursionError):
+            return jsonify({"error": "Send a valid JSON object for the Advisor."}), 400
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Send a valid JSON object for the Advisor."}), 400
+        pending = [(payload, 1)]
+        while pending:
+            value, depth = pending.pop()
+            if isinstance(value, (dict, list)):
+                if depth > ADVISOR_JSON_DEPTH:
+                    return jsonify({"error": "The Advisor request is nested too deeply."}), 400
+                entries = value.values() if isinstance(value, dict) else value
+                pending.extend((entry, depth + 1) for entry in entries)
+        if payload.get("wording") is True and not advisor_wording_enabled():
+            return jsonify({"error": "Local AI wording is disabled for this Advisor session."}), 403
+        return view(payload)
+    return parse_payload
+
+
+def _advisor_brief_response(evidence, payload):
+    wording = payload.get("wording") is True
+    if wording and payload.get("evidence_version") != evidence_version(evidence):
+        return jsonify({"error": "The evidence changed. Generate a new brief before polishing."}), 409
+    return jsonify(site_brief(evidence, wording=wording))
+
+
+@app.post("/api/site-brief/sample")
+@app.post("/api/site-brief/sample/scenario")
+@advisor_json
+def site_brief_sample_api(payload):
+    comparison = request.path.endswith("/scenario")
+    if comparison and (set(payload) != {"average_check"} or payload["average_check"] not in (18, 65)):
+        return jsonify({"error": "Choose the saved $18 or $65 sample."}), 400
+    path = PROJECT_ROOT / "demo/examples/site_advisor_sample.csv"
+    try:
+        base = published_sample(path, 35)
+        if comparison:
+            variant = published_sample(path, payload["average_check"])
+            result = compare_rankings(base, variant)
+            result["scope"] = "Published synthetic scenario replay; no new scores were calculated."
+            result["inputs"] = [row["meta"]["concept"] for row in (base, variant)]
+            return jsonify(result)
+    except (OSError, ValueError, KeyError):
+        return jsonify({"error": "Published sample results are unavailable."}), 503
+    evidence = build_evidence(base)
+    evidence["scope"] = "Published synthetic property sample"
+    return _advisor_brief_response(evidence, payload)
+
+
+@app.post("/api/site-brief")
+@advisor_json
+def site_brief_api(payload):
+    try:
+        response = app.make_response(dashboard())
+    except FileNotFoundError:
+        return jsonify({"error": "Integrated data is not installed. Try the published sample."}), 503
+    if response.status_code != 200:
+        return response
+    result = response.get_json()
+    saved_ids = [value for value in request.args.getlist("saved_id")[:4] if len(value) == 11 and value.isdigit()]
+    evidence = build_evidence(result, saved_ids)
+    if not evidence["sites"]:
+        return jsonify({"error": "No locations have sufficient evidence for a brief."}), 422
+    return _advisor_brief_response(evidence, payload)
+
+
+@app.post("/api/site-brief/scenario")
+@advisor_json
+def site_brief_scenario_api(payload):
+    try:
+        variant = scenario_arguments(request.args, payload)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    results = []
+    for args in (request.args, variant):
+        try:
+            response = app.make_response(_dashboard(args, advisor_snapshot=True))
+        except FileNotFoundError:
+            return jsonify({"error": "Integrated data is not installed. Try the published sample."}), 503
+        if response.status_code != 200:
+            return response
+        result = response.get_json()
+        if not result.get("locations"):
+            return jsonify({"error": "One scenario has insufficient location evidence; no comparison was made."}), 422
+        results.append(result)
+    try:
+        comparison = compare_rankings(*results)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 409
+    comparison["inputs"] = [
+        {key: result.get("meta", {}).get("concept", {}).get(key) for key in ("average_check", "daypart")}
+        for result in results
+    ]
+    return jsonify(comparison)
+
+
+def decision_lab_assumptions(inputs):
+    concept = inputs.concept
+    return {"borough": inputs.borough or "All NYC", "deal_type": inputs.deal_type,
+            "rent_cap": inputs.rent_cap, "purchase_budget": inputs.purchase_budget,
+            "profile": inputs.profile, "cuisine": concept.cuisine, "service_style": concept.service_style,
+            "audience": concept.audience, "dietary": concept.dietary,
+            "baseline_average_check": concept.average_check, "baseline_daypart": concept.daypart}
+
+
+def decision_lab_snapshot_id(inputs, baseline):
+    return revision_id(baseline["meta"]["release_id"], baseline["scoring"]["basis_id"],
+                       decision_lab_assumptions(inputs), inputs.finance)
+
+
+def decision_lab_dossier(inputs, package, rows, survival, access, *, deep=False, properties=None):
+    ids = [row["id"] for row in rows]
+    meta = {"data_release": package["data_release"], "concept": inputs.concept.public()}
+    if not rows:
+        return build_dossier({"meta": meta, "survival_model": survival, "customer_access_model": access}, ids)
+    if inputs.sort_by != "inverse_walkability":
+        access = attach_access(rows, [], inputs.concept, app.config["CUSTOMER_ACCESS_CONFIG"])
+        for row in rows:
+            attach_runtime_policy(row)
+    if properties is None:
+        properties = matching_properties(rows, inputs.deal_type, inputs.rent_cap, inputs.purchase_budget,
+                                         inputs.concept, inputs.profile, package=package, include_site_evidence=False)
+    else:
+        properties = [item for item in properties if item["location_id"] in ids]
+    for item in properties:
+        item["assessment_policy"] = property_policy(item, inputs.deal_type, inputs.rent_cap, inputs.purchase_budget)
+    if deep:
+        leads = {}
+        for item in properties:
+            if item.get("lead_type") == "listing":
+                leads.setdefault(item["location_id"], item)
+        add_site_evidence(list(leads.values()), package, inputs.concept)
+    rent = load_rent_benchmarks(PROJECT_ROOT / "data")
+    rent = {**rent, "by_geoid": {key: value for key in ids if (value := rent.get("by_geoid", {}).get(key)) is not None}}
+    try:
+        profiles = {row["geoid"]: resident_worker_profile(row, package["directory"]) for row in rows}
+    except FileNotFoundError:
+        profiles = {}
+    return build_dossier({"locations": rows, "properties": properties, "feeds": data_feeds(package),
+                          "property_search": {"status": "matches_available" if properties else "no_matching_inventory"},
+                          "finance": inputs.finance, "rent_benchmarks": rent, "survival_model": survival,
+                          "customer_access_model": access, "meta": meta},
+                         ids, profiles=profiles)
+
+
+def decision_lab_brief(result):
+    summary = result["summary"]
+    total, comparable = summary["scenario_count"], summary["comparable_count"]
+    if not comparable:
+        return "This scope and ranking method produced no scored scenarios. Check data coverage before building a shortlist."
+    if total == 1:
+        return "This is the current baseline. Add guest spends or trading periods to see which areas hold up when assumptions change."
+    robust = [row["name"] for row in result["candidates"] if row["clear_count"] == total]
+    if result.get("method_note"):
+        first = result["method_note"]
+    elif robust:
+        first = f"{', '.join(robust)} {'clears' if len(robust) == 1 else 'clear'} the top-three cutoff in all {total} tested scenarios."
+    elif comparable < total:
+        first = f"Only {comparable} of {total} scenarios produced comparable ranks. The full range has insufficient evidence for a stable shortlist."
+    else:
+        first = f"No area earned a clear top-three place across all {total} tested scenarios."
+    if summary["tied_cutoff_count"]:
+        count = summary["tied_cutoff_count"]
+        first += f" The third-place cutoff was tied in {count} of {total} scenarios."
+    sites = result["dossiers"]["sites"]
+    if sites:
+        focus = sites[0]
+        check = focus["next_check"]["label"]
+        first += f" First check for {focus['name']}: {check}."
+    return first
+
+
+@app.post("/api/site-brief/decision-lab")
+@advisor_json
+def site_decision_lab_api(payload):
+    try:
+        inputs = dashboard_inputs(request.args)
+        scenarios = scenario_grid(inputs.concept.average_check, inputs.concept.daypart, payload)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+
+    try:
+        package = integrated_package()
+        predictions = {}
+        rows, survival, access = rank_locations(inputs, package, prediction_cache=predictions)
+        baseline = rank_snapshot(inputs, package, rows, survival, access)
+        snapshots = [baseline if access["status"] != "unavailable" else None]
+        for scenario in scenarios[1:]:
+            concept = replace(inputs.concept, average_check=scenario["average_check"], daypart=scenario["daypart"])
+            if concept.average_check != inputs.concept.average_check:
+                concept = replace(concept, price_mode="exact")
+            variant = replace(inputs, concept=concept)
+            ranked, variant_survival, variant_access = rank_locations(variant, package, prediction_cache=predictions)
+            if variant_access["status"] == "unavailable":
+                snapshots.append(None)
+            else:
+                compact = [{key: row.get(key) for key in ("id", "name", inputs.sort_by)} for row in ranked]
+                snapshots.append(rank_snapshot(variant, package, compact, variant_survival, variant_access))
+
+        try:
+            result = analyze_scenarios(scenarios, snapshots, saved_tract_ids(request.args))
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 409
+        result["candidates"].sort(key=lambda row: (row["saved"], row["clear_count"], row["possible_count"],
+                                                   row["available_count"]), reverse=True)
+        by_id = {row["id"]: row for row in rows}
+        focused = [by_id[candidate["id"]] for candidate in result["candidates"] if candidate["id"] in by_id][:3]
+        result["dossiers"] = decision_lab_dossier(inputs, package, focused, survival, access)
+        if integrated_package()["release_id"] != package["release_id"]:
+            return jsonify({"error": "The data release changed. Run the Decision Lab again."}), 409
+    except FileNotFoundError:
+        return jsonify({"error": "Integrated data is not installed. Try the published sample."}), 503
+
+    result["assumptions"] = decision_lab_assumptions(inputs)
+    result["release"] = package["data_release"]
+    result["snapshot_id"] = decision_lab_snapshot_id(inputs, baseline)
+    if inputs.sort_by == "inverse_walkability":
+        result.update(ranking_basis="Customer access", ranking_mode="inverse_walkability")
+    elif result["ranking_mode"] == "survival_cuisine_gap":
+        result["method_note"] = ("Guest spend and trading period do not enter the survival/cuisine-gap score. "
+                                 "Unchanged ranks on that basis are not evidence of stability under those assumptions.")
+    result["brief"] = decision_lab_brief(result)
+    return jsonify(result)
+
+
+@app.post("/api/site-brief/decision-lab/dossier")
+@advisor_json
+def site_decision_dossier_api(payload):
+    if not isinstance(payload, dict) or set(payload) != {"id", "snapshot_id"}:
+        return jsonify({"error": "Choose a tract from the current Decision Lab."}), 400
+    geoid, token = payload["id"], payload["snapshot_id"]
+    if not isinstance(geoid, str) or len(geoid) != 11 or not geoid.isascii() or not geoid.isdigit():
+        return jsonify({"error": "Choose a valid census tract."}), 400
+    if not isinstance(token, str) or len(token) != 64:
+        return jsonify({"error": "Run the Decision Lab before opening tract evidence."}), 400
+    try:
+        inputs = dashboard_inputs(request.args)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    try:
+        package = integrated_package()
+        rows, survival, access = rank_locations(inputs, package)
+        baseline = rank_snapshot(inputs, package, rows, survival, access)
+        if token != decision_lab_snapshot_id(inputs, baseline):
+            return jsonify({"error": "The dashboard inputs or ranking data changed. Run the Decision Lab again."}), 409
+        row = next((row for row in rows if row["id"] == geoid), None)
+        if row is None:
+            return jsonify({"error": "This tract is outside the current scope or lacks core screening evidence."}), 404
+        dossier = decision_lab_dossier(inputs, package, [row], survival, access, deep=True)
+        if integrated_package()["release_id"] != package["release_id"]:
+            return jsonify({"error": "The data release changed. Run the Decision Lab again."}), 409
+        return jsonify(dossier)
+    except FileNotFoundError:
+        return jsonify({"error": "Integrated data is not installed. Try the published sample."}), 503
+
+
+CHAT_DAYPARTS = {"all_day": "all day", "morning": "morning", "lunch": "lunch", "evening": "evening"}
+
+
+def chat_inputs(args, changes):
+    adjusted = args.copy()
+    for key, value in changes.items():
+        adjusted[key] = str(value)
+    if "average_check" in changes:
+        adjusted["price_mode"] = "exact"
+    return dashboard_inputs(adjusted)
+
+
+def chat_check_label(concept):
+    return f"${concept.average_check:,.2f}".rstrip("0").rstrip(".") + f" per guest, {CHAT_DAYPARTS[concept.daypart]}"
+
+
+def chat_scope(inputs, areas=()):
+    concept = inputs.concept
+    cuisine = concept.cuisine.replace("_", " ").title() if concept.cuisine != "any" else "Any cuisine"
+    limits = []
+    if inputs.deal_type != "purchase":
+        limits.append(f"Lease up to ${inputs.rent_cap:,}/mo")
+    if inputs.deal_type != "lease":
+        limits.append(f"Purchase up to ${inputs.purchase_budget:,}")
+    geography = [" + ".join(area["label"] for area in areas)] if areas else []
+    dietary = [concept.dietary.replace("_", " ").title()] if concept.dietary != "none" else []
+    return " · ".join([*geography, inputs.borough or "All NYC", cuisine, *dietary, chat_check_label(concept), *limits])
+
+
+def chat_actions(intent, cards, inputs, areas=()):
+    if not cards:
+        return [chat_broader_search(inputs)] if areas else [{"label": "Find areas", "prompt": "Where should I start looking?"}]
+    actions = []
+    if len(cards) >= 2 and intent != "compare":
+        actions.append({"label": "Compare these areas", "prompt": "Compare these areas."})
+    period = "lunch" if inputs.concept.daypart == "evening" else "dinner"
+    actions.append({"label": f"Try {period}", "prompt": f"What if I switch to {period}?"})
+    if areas:
+        actions.append(chat_broader_search(inputs))
+    return actions
+
+
+def chat_broader_search(inputs):
+    geography = inputs.borough or "NYC"
+    return {"label": f"Search all of {geography}", "prompt": f"Where should I look in {geography}?"}
+
+
+def chat_scenario(before, after, before_inputs, after_inputs, survival, *, focus_ids=(), targeted=False, areas=()):
+    settings = [before_inputs.concept, after_inputs.concept]
+    variants = [{"id": key, "average_check": concept.average_check, "daypart": concept.daypart}
+                for key, concept in zip(("before", "after"), settings)]
+    result = {"before_label": chat_check_label(settings[0]), "after_label": chat_check_label(settings[1]),
+              "matched": sum(variants[0][key] != variants[1][key] for key in ("average_check", "daypart")) == 1,
+              "inert": after_inputs.sort_by == "opportunity" and survival["ranking_mode"] == "survival_cuisine_gap",
+              "targeted": targeted}
+    try:
+        compared = analyze_scenarios(variants, [before, after], focus_ids)
+    except ValueError:
+        return {**result, "comparison_unavailable": True}
+    if compared["summary"]["comparable_count"] != 2:
+        return {**result, "comparison_unavailable": True}
+    baseline, variant = compared["scenarios"]
+    old, new = ({row["id"]: row for row in snapshot["locations"]} for snapshot in (before, after))
+    factors_available = after_inputs.sort_by == "opportunity" and survival["ranking_mode"] == "screening"
+    targets = []
+    for candidate in compared["candidates"]:
+        if candidate["id"] not in focus_ids:
+            continue
+        left, right = candidate["results"]
+        scored = left["status"] == right["status"] == "ranked"
+        targets.append({"id": candidate["id"], "name": candidate["name"], "before": left, "after": right,
+                        "score_delta": round(right["score"] - left["score"], 2) if scored else None,
+                        "factors": screening_factor_changes(old.get(candidate["id"], {}), new.get(candidate["id"], {}))
+                        if scored and factors_available else []})
+    by_target = {target["id"]: target for target in targets}
+    targets = [by_target[identity] for identity in focus_ids if identity in by_target]
+    groups = []
+    if areas and not targeted:
+        old_groups, _ = chat_area_statistics(areas, before["locations"], after_inputs.sort_by)
+        new_groups, _ = chat_area_statistics(areas, after["locations"], after_inputs.sort_by)
+        for area, left, right in zip(areas, old_groups, new_groups):
+            ids = set(area["ids"])
+            metric = after_inputs.sort_by
+            old_scored = {identity for identity in ids & old.keys() if old[identity].get(metric) is not None}
+            new_scored = {identity for identity in ids & new.keys() if new[identity].get(metric) is not None}
+            groups.append({"label": area["label"], "before": left, "after": right,
+                           "coverage_changed": old_scored != new_scored})
+    entries, exits = [], []
+    for row in compared["candidates"]:
+        left, right = row["results"]
+        if left["status"] == right["status"] == "ranked":
+            if right["possible"] and not left["possible"]:
+                entries.append(row["name"])
+            if left["possible"] and not right["possible"]:
+                exits.append(row["name"])
+    return {**result, "entrants": entries, "departures": exits, "targets": targets, "groups": groups,
+            "before_ids": [row["id"] for row in baseline["displayed_top_three"]],
+            "after_ids": [row["id"] for row in variant["displayed_top_three"]],
+            "tied_cutoff": baseline["cutoff_tied"] or variant["cutoff_tied"],
+            "coverage_changed": {row["id"] for row in before["locations"] if row.get(after_inputs.sort_by) is not None}
+            != {row["id"] for row in after["locations"] if row.get(after_inputs.sort_by) is not None},
+            "comparison_unavailable": False}
+
+
+def chat_cards(inputs, package, snapshot, focus, survival, access, *, deep=False, properties=None):
+    dossier = decision_lab_dossier(inputs, package, focus, survival, access, deep=deep, properties=properties)
+    dossiers = {site["id"]: site for site in dossier["sites"]}
+    concept = inputs.concept
+    ids = [row["id"] for row in focus]
+    ranking = analyze_scenarios([{"id": "current", "average_check": concept.average_check,
+                                  "daypart": concept.daypart}], [snapshot], ids)
+    ranks = {item["id"]: item["results"][0] for item in ranking["candidates"]}
+    cards = []
+    for row in focus:
+        rank = ranks[row["id"]]
+        low, high = rank["rank_min"], rank["rank_max"]
+        label = ("Score unavailable" if low is None else f"Rank {low}" if low == high
+                 else f"Tied across ranks {low}–{high}")
+        identity = row["id"]
+        actions = [{"label": "Why this tract?", "prompt": f"Why is tract {identity} ranked here?"}]
+        if not deep:
+            actions.append({"label": "Check property leads", "prompt": f"Can I tour tract {identity}?"})
+        cards.append({"id": identity, "name": row["name"], "label": label,
+                      "score": rank["score"], "dossier": dossiers.get(identity), "actions": actions})
+    return cards
+
+
+def chat_area_statistics(areas, rows, metric):
+    groups, leading_rows = [], []
+    for area in areas:
+        members = set(area["ids"])
+        eligible = [row for row in rows if row["id"] in members]
+        scored = [row for row in eligible if row.get(metric) is not None]
+        scores = [row[metric] for row in scored]
+        groups.append({"label": area["label"], "matched_count": len(members), "eligible_count": len(eligible),
+                       "scored_count": len(scores), "median_score": round(median(scores), 2) if scores else None,
+                       "low_score": min(scores) if scores else None, "high_score": max(scores) if scores else None})
+        if scored:
+            leading_rows.append(scored[0])
+    return groups, leading_rows
+
+
+def chat_followup(previous, plan, topic, card_ids, by_id, *, same_scope):
+    prior_focus = previous.get("candidate_ids", []) if same_scope else []
+    shortlist = previous.get("shortlist_ids", prior_focus) if same_scope else []
+    if not plan.get("restore") and (plan["intent"] in {"recommend", "what_if", "compare"} or topic == "property_search"):
+        shortlist = card_ids
+    return {"intent": plan["intent"], "changes": plan["changes"], "topic": topic,
+            "candidate_ids": card_ids or [identity for identity in prior_focus if identity in by_id],
+            "shortlist_ids": [identity for identity in (shortlist or card_ids) if identity in by_id]}
+
+
+@app.post("/api/site-brief/chat")
+@advisor_json
+def site_advisor_chat_api(payload):
+    if not isinstance(payload, dict) or "message" not in payload or payload.keys() - {"message", "context", "selected_id"}:
+        return jsonify({"error": "Send a question for the Advisor."}), 400
+    message, context, selected = payload["message"], payload.get("context"), payload.get("selected_id")
+    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 500:
+        return jsonify({"error": "Ask a question of up to 500 characters."}), 400
+    if selected is not None and (not isinstance(selected, str) or len(selected) != 11
+                                 or not selected.isascii() or not selected.isdigit()):
+        return jsonify({"error": "Choose a valid map area."}), 400
+    if context is not None and (not isinstance(context, str) or not 1 <= len(context) <= 4000):
+        return jsonify({"error": "Start a new chat to continue."}), 400
+
+    serializer = URLSafeTimedSerializer(app.secret_key, salt="groundwork-advisor-chat-v1")
+    try:
+        package = integrated_package()
+        search = request.args.to_dict(flat=False)
+        search.pop("saved_id", None)
+        anchor = revision_id(search, package["release_id"])
+        state = serializer.loads(context, max_age=4 * 3600) if context else {}
+        if state and state["anchor"] != anchor:
+            return jsonify({"error": "The dashboard settings or data changed. Start a new chat to use them."}), 409
+        accepted = state.get("changes", {})
+        prior_changes, prior_areas = chat_active_view(state)
+        prior_reference = state.get("previous", {})
+        prior = chat_inputs(request.args, prior_changes)
+        question = resolve_pending(message, state.get("pending")) or message
+        candidates = [{"id": row["geoid"], "name": tract_display_name(row), "borough": row.get("borough"),
+                       "neighborhood": row.get("nta_name")} for row in package["tracts"]]
+        plan = parse_message(question, {**decision_lab_assumptions(prior), "average_check": prior.concept.average_check,
+                                      "daypart": prior.concept.daypart}, candidates=candidates,
+                             selected_ids=saved_tract_ids(request.args), map_selected_id=selected,
+                             previous=prior_reference)
+        if plan["clarification"]:
+            token = serializer.dumps({**state, "anchor": anchor, "pending": plan.get("pending")})
+            return jsonify({"answer": plan["clarification"], "context": token, "cards": [],
+                            "actions": [*scenario_actions(state), *plan.get("actions", [])],
+                            "preview": bool(state.get("preview")), "scope": chat_scope(prior, prior_areas)})
+        next_state, changes, areas, prior_reference, notice, execute = chat_transition(state, plan)
+        if not execute:
+            return jsonify({"answer": notice, "context": serializer.dumps({**next_state, "anchor": anchor}),
+                            "cards": [], "actions": scenario_actions(next_state),
+                            "preview": bool(next_state.get("preview")), "scope": chat_scope(prior, prior_areas)})
+        if plan["intent"] in {"apply_scenario", "discard_scenario", "undo_scenario"}:
+            plan = {"intent": "recommend", "changes": {}, "topic": None,
+                    "candidate_ids": prior_reference.get("candidate_ids", []), "restore": True}
+        intent, topic = plan["intent"], plan["topic"]
+        hypothetical_rent = plan["changes"].get("rent_cap") if topic == "rent_scenario" else None
+        inputs = chat_inputs(request.args, changes)
+        explicit_areas = plan.get("area_groups", [])
+        area_ids = {identity for area in areas for identity in area["ids"]}
+        groups_comparison = intent == "compare" and bool(explicit_areas)
+        scope = chat_scope(inputs, areas)
+        predictions = {}
+        rows, survival, access = rank_locations(inputs, package, prediction_cache=predictions)
+        if area_ids:
+            rows = [row for row in rows if row["id"] in area_ids]
+        snapshot = rank_snapshot(inputs, package, rows, survival, access)
+        ranked = [row for row in rows if row.get(inputs.sort_by) is not None]
+        by_id = {row["id"]: row for row in rows}
+        requested = plan["candidate_ids"]
+        if any(key not in by_id for key in requested):
+            response = {"answer": "One of those tracts is outside this search or lacks core screening data. "
+                        "Name a different tract or specify the borough you want to use.", "context": context,
+                        "cards": [], "actions": [chat_broader_search(prior)] if prior_areas else [],
+                        "scope": chat_scope(prior, prior_areas)}
+            return jsonify(response)
+        focus = [by_id[key] for key in requested]
+        if intent == "recommend" and focus:
+            topic = "focused_area"
+        area_stats, area_leaders = chat_area_statistics(areas, rows, inputs.sort_by)
+        properties = None
+        if groups_comparison or (intent == "what_if" and len(areas) == 2 and not requested):
+            focus = area_leaders
+        elif intent == "property" and not focus:
+            topic = "property_search"
+            properties = matching_properties(rows, inputs.deal_type, inputs.rent_cap, inputs.purchase_budget,
+                                             inputs.concept, inputs.profile, package=package, include_site_evidence=False)
+            source_ids = {item["location_id"] for item in properties if item.get("lead_type") == "listing"}
+            focus = [row for row in rows if row["id"] in source_ids][:3]
+        if not focus and intent != "break_even" and not groups_comparison:
+            focus = ranked[:1] if intent == "why" else ranked[:3]
+        cards = chat_cards(inputs, package, snapshot, focus, survival, access,
+                           deep=intent == "property", properties=properties) if focus else []
+        labels = {identity: area["label"] for area in areas for identity in area["ids"]}
+        for card in cards:
+            if card["id"] in labels:
+                card["context_label"] = (f"Leading scored tract in {labels[card['id']]}" if groups_comparison
+                                         else f"Matched in {labels[card['id']]}")
+                if card["score"] is not None:
+                    card["label"] += " among matched tracts"
+        scenario = None
+        if intent == "what_if":
+            # A change of borough or cuisine establishes the scope for both sides of the comparison.
+            applied = chat_inputs(request.args, accepted)
+            baseline_changes = {**changes, "average_check": applied.concept.average_check, "daypart": applied.concept.daypart}
+            baseline = chat_inputs(request.args, baseline_changes)
+            base_rows, base_survival, base_access = rank_locations(baseline, package, prediction_cache=predictions)
+            if area_ids:
+                base_rows = [row for row in base_rows if row["id"] in area_ids]
+            scenario = chat_scenario(rank_snapshot(baseline, package, base_rows, base_survival, base_access),
+                                     snapshot, baseline, inputs, survival,
+                                     focus_ids=[card["id"] for card in cards], targeted=bool(requested), areas=areas)
+            scenario["before_scope"], scenario["after_scope"] = chat_scope(baseline, areas), scope
+        finance = None if focus and intent == "break_even" else inputs.finance
+        if hypothetical_rent is not None:
+            finance = operating_scenario(request.args, hypothetical_rent, inputs.concept.average_check, inputs.deal_type)
+        ranking_basis = ("customer-access index" if inputs.sort_by == "inverse_walkability" else
+                         "experimental location index" if survival["ranking_mode"].startswith("survival_") else
+                         "location screening score")
+        if groups_comparison:
+            answer = compose_area_answer(area_stats, cards, topic=topic, ranking_basis=ranking_basis)
+        elif not ranked and inputs.sort_by == "inverse_walkability" and intent in {"recommend", "compare", "what_if"}:
+            answer = ("Customer-access scores are unavailable for this search. Switch the dashboard to location screening "
+                      "to get a shortlist on that basis.")
+        else:
+            answer = compose_answer(intent, topic, cards, ranking_basis=ranking_basis, finance=finance, scenario=scenario)
+            if explicit_areas and intent in {"recommend", "why"}:
+                area = area_stats[0]
+                if not cards:
+                    answer = f"None of the {area['matched_count']} matched tracts in {area['label']} have a score on this ranking basis."
+                else:
+                    example = "The evidence below is for the leading scored tract. " if intent == "why" else ""
+                    answer = (f"{area['scored_count']} of {area['matched_count']} matched tracts in {area['label']} have a score. "
+                              f"{example}{answer}")
+        if intent in {"recommend", "what_if"} and cards:
+            if inputs.concept.cuisine != "any" and any(
+                    row.get("assessment_policy", {}).get("cuisine_mode") != "cuisine_supply_supported" for row in focus):
+                answer += " These areas have limited cuisine-specific evidence. Confirm local customer fit for this concept."
+            if inputs.concept.dietary != "none":
+                answer += f" {inputs.concept.dietary.replace('_', ' ').title()} customer fit and premises requirements need verification."
+        if notice:
+            answer = f"{notice} {answer}"
+        elif next_state.get("preview"):
+            answer += " This is a preview; apply it to keep these settings or discard it to return to the applied settings."
+        if integrated_package()["release_id"] != package["release_id"]:
+            return jsonify({"error": "The data changed while answering. Start a new chat with the new data."}), 409
+        previous = chat_followup(prior_reference, plan, topic, [card["id"] for card in cards], by_id,
+                                 same_scope=plan.get("restore") or (inputs.borough == prior.borough and areas == prior_areas))
+        token = serializer.dumps({**next_state, "anchor": anchor, "previous": previous})
+        result = {"answer": answer, "context": token, "cards": cards,
+                  "actions": [*scenario_actions(next_state), *chat_actions(intent, cards, inputs, areas)],
+                  "preview": bool(next_state.get("preview")) and hypothetical_rent is None,
+                  "temporary_calculation": hypothetical_rent is not None, "scope": scope}
+        if scenario:
+            result["scenario"] = scenario
+        if groups_comparison:
+            result["area_comparison"] = {"metric_label": ranking_basis.capitalize(), "groups": area_stats}
+        return jsonify(result)
+    except BadData:
+        return jsonify({"error": "This conversation expired or could not be read. Start a new chat."}), 409
+    except FileNotFoundError:
+        return jsonify({"error": "Integrated data is unavailable. The research tools include a published sample."}), 503
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
 
 
 @app.get("/api/assessment-policy")
@@ -1946,4 +2737,4 @@ def evaluate_model():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5001)
+    app.run(host="127.0.0.1", port=5001)

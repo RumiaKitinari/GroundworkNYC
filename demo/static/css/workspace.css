@@ -189,7 +189,7 @@
 .app-frame .saved-brief-row strong { display: block; color: var(--bright); font-size: 13px; overflow-wrap: anywhere; }
 .app-frame .saved-brief-row span, .app-frame .saved-brief-empty { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .app-frame .saved-brief-row button { min-height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--cyan); }
-.app-frame .saved-brief-row button:last-child { font-size: 18px; line-height: 1; }
+.app-frame .saved-brief-row [data-remove-brief] { font-size: 18px; line-height: 1; }
 .app-frame .saved-brief-row button:disabled { color: var(--muted); cursor: default; }
 .app-frame .saved-brief-row button:not(:disabled):hover { border-color: var(--cyan); }
 .app-frame .feature-tabs {

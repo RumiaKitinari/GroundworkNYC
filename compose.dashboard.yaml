@@ -1,0 +1,24 @@
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    environment:
+      APP_ENV: production
+      GROUNDWORK_SECRET_KEY: ${GROUNDWORK_SECRET_KEY:?Set a stable random signing key}
+      GROUNDWORK_PUBLIC_ORIGIN: ${GROUNDWORK_PUBLIC_ORIGIN:?Set the public HTTPS origin}
+      GROUNDWORK_TRUST_PROXY: ${GROUNDWORK_TRUST_PROXY:-0}
+    ports:
+      - "127.0.0.1:${GROUNDWORK_PORT:-8000}:8000"
+    volumes:
+      - ./data:/app/data:ro
+      - accounts:/app/instance
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=10).close()"]
+      interval: 30s
+      timeout: 12s
+      start_period: 60s
+      retries: 3
+volumes:
+  accounts:

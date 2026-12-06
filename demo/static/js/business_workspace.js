@@ -29,23 +29,23 @@ function renderBusinessForecast(result) {
   clearBusinessCharts();
   if (!result) return;
   const baseline = result.series[1], rows = baseline.rows.slice(1);
-  const shortfall = baseline.first_shortfall_month === null ? "None Within Horizon" : `Month ${baseline.first_shortfall_month}`;
+  const shortfall = baseline.first_shortfall_month === null ? "None in forecast" : `Month ${baseline.first_shortfall_month}`;
   document.querySelector("#businessPlanResults").innerHTML = `
     <div class="business-metrics">
-      <div><span>Cash After Opening Costs</span><strong>${money(result.opening_after_startup)}</strong></div>
-      <div><span>Ending Cash · Entered Volume</span><strong>${money(baseline.ending_cash)}</strong></div>
-      <div><span>First Cash Shortfall</span><strong>${shortfall}</strong></div>
-      <div><span>Additional Cash Required</span><strong>${money(baseline.additional_cash_needed)}</strong></div>
+      <div><span>Cash after opening costs</span><strong>${money(result.opening_after_startup)}</strong></div>
+      <div><span>Ending cash at entered volume</span><strong>${money(baseline.ending_cash)}</strong></div>
+      <div><span>First cash shortfall</span><strong>${shortfall}</strong></div>
+      <div><span>Additional cash required</span><strong>${money(baseline.additional_cash_needed)}</strong></div>
     </div>
     <div class="business-chart-grid"><section><h3>Cash Balance</h3><div class="business-chart"><canvas id="businessCashChart" role="img" aria-label="Month-end cash balance under three volume assumptions"></canvas></div></section>
     <section><h3>Monthly Cash In & Out</h3><div class="business-chart"><canvas id="businessFlowChart" role="img" aria-label="Monthly cash receipts and payments at entered volume"></canvas></div></section></div>
     ${result.series.some(series => series.capacity_capped) ? '<p class="planning-empty">Higher-Volume Scenarios Are Limited By Entered Capacity.</p>' : ""}
     <details class="planning-section"><summary>Monthly Detail · Entered Volume</summary><button type="button" class="quiet-action" id="businessExport">Export Cash Plan CSV</button><div class="comparison-scroll"><table class="comparison-table"><thead><tr><th>Month</th><th>Daily Guests</th><th>Cash In</th><th>Cash Out</th><th>Net Cash Flow</th><th>Cash Balance</th></tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${row.month}</th><td>${displayNumber(row.average_daily_covers)}</td><td>${money(row.revenue)}</td><td>${money(row.cash_out)}</td><td>${money(row.net_cash_flow)}</td><td>${money(row.cash_balance)}</td></tr>`).join("")}</tbody></table></div></details>
     <details class="planning-section"><summary>Assumptions & Exclusions</summary><p>User-entered volume and costs; not a prediction of customer demand or profit.</p><ul>${result.assumptions.map(text => `<li>${escapeHtml(text)}</li>`).join("")}</ul><p>Fixed costs include ${money(result.inputs.monthly_rent)} rent and ${money(result.inputs.monthly_fixed)} other monthly costs. Owner draw is included separately. Property purchase prices and financing are not added automatically.</p></details>`;
-  const ink = getComputedStyle(document.documentElement).getPropertyValue("--text").trim() || (currentTheme === "dark" ? "#dce6ee" : "#273c4a");
-  const options = {responsive: true, maintainAspectRatio: false, plugins: {legend: {labels: {color: ink}}, tooltip: {callbacks: {label: context => `${context.dataset.label}: ${money(context.parsed.y)}`}}}, scales: {x: {ticks: {color: ink}, title: {display: true, text: "Month", color: ink}}, y: {beginAtZero: true, ticks: {color: ink, callback: value => new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1}).format(value)}}}};
+  const options = financialChartOptions("Month", "");
+  options.scales.y.beginAtZero = true;
   businessCharts.push(new Chart(document.querySelector("#businessCashChart"), {type: "line", data: {
-    labels: baseline.rows.map(row => row.month), datasets: result.series.map((series, i) => ({label: series.label, data: series.rows.map(row => row.cash_balance), borderColor: ["#cb6262", "#168a88", "#4a85cf"][i], borderWidth: 2, pointRadius: 2, tension: 0}))
+    labels: baseline.rows.map(row => row.month), datasets: result.series.map((series, i) => ({label: series.label, data: series.rows.map(row => row.cash_balance), borderColor: ["#cb6262", "#168a88", "#4a85cf"][i], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0}))
       .concat([{label: "Zero Cash", data: baseline.rows.map(() => 0), borderColor: "#85949f", borderDash: [5, 5], pointRadius: 0, borderWidth: 1}])}, options}));
   businessCharts.push(new Chart(document.querySelector("#businessFlowChart"), {type: "bar", data: {labels: rows.map(row => row.month), datasets: [
     {label: "Cash In", data: rows.map(row => row.revenue), backgroundColor: "#168a88"},
