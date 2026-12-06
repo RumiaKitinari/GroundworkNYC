@@ -85,7 +85,7 @@ smaller response. Other concepts/boroughs will have different sizes.
 
 The workflow is configured for GitHub CI but has not been pushed or executed on
 GitHub. Screenshots, measurements and local logs are retained in
-`/Users/otismurray/Desktop/GroundWork-backup-20261119-121140/verification/performance`.
+`/Users/otismurray/Desktop/GroundWork/.local-backups/20261119-121140/verification/performance`.
 
 The local Flask processes on ports 5001 and 5002 were restarted to load the new
 Python code. Preview: <http://127.0.0.1:5002>.

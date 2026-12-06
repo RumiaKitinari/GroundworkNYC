@@ -42,7 +42,7 @@ was performed.
 Before any integration, created and verified a full Git bundle, binary working-tree
 and index patches, and an archive of all untracked files at:
 
-`/Users/otismurray/Desktop/GroundWork-backup-20261119-121140`
+`/Users/otismurray/Desktop/GroundWork/.local-backups/20261119-121140`
 
 The original local branch remains `otis-week-10` at `d5e68f9`; its ten local commits
 are ancestors of the finalized branch. Its uncommitted application improvements

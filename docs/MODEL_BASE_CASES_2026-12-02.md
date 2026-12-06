@@ -25,7 +25,7 @@ verified against this checkout's existing implementation.
 
 Working branch: `finalized/model-readiness-2026-12-04`.
 Recoverable baseline: `backup/pre-model-hardening-2026-12-02` at `7ac8cec`.
-Backup bundle: `/Users/otismurray/Desktop/GroundWork-backup-20261202/before-model-hardening.bundle`.
+Backup bundle: `/Users/otismurray/Desktop/GroundWork/.local-backups/20261202/before-model-hardening.bundle`.
 
 The installed release checked here is `20261202T150500Z_91965be7`, with 2,243
 eligible tract records. Its two eligible points outside the original gap
@@ -127,7 +127,7 @@ and existing planning tools are retained.
 - JavaScript syntax, backend/new reliability-module Ruff and Git whitespace
   checks passed.
 
-Evidence is retained in `/Users/otismurray/Desktop/GroundWork-backup-20261202`.
+Evidence is retained in `/Users/otismurray/Desktop/GroundWork/.local-backups/20261202`.
 The original source data, local accounts and untracked project documents were
 not replaced or uploaded. No GitHub push or production deployment was performed.
 
@@ -212,7 +212,7 @@ repeat-request Redis cache hit were verified. These concept-context tiles remain
 distinct from the research location-score heatmap.
 
 Review evidence, the previous map pointer and aggregate results are retained at
-`/Users/otismurray/Desktop/GroundWork-backup-20261203`. Local previews were
+`/Users/otismurray/Desktop/GroundWork/.local-backups/20261203`. Local previews were
 restarted with the reviewed code. No GitHub push or public deployment was made.
 
 ### December 4: required Atharv implementation and experiment approval
