@@ -1,4 +1,10 @@
-# Model base cases and Friday release checks
+# Model base cases, verification and release records
+
+**Current release: December 7, 2026.** Atharv's supplied native baseline is now
+connected and technically approved for the local capstone relative-ranking
+release. Jas's December 6 frontend release is integrated. See the
+[current approval record](MODEL_APPROVAL_2026-12-07.json). The December 2–4
+entries below remain historical records; their pending-handoff status is resolved.
 
 The default model keeps its existing rule:
 
@@ -7,8 +13,126 @@ The default model keeps its existing rule:
 Missing components now use the closest relevant available reference data, with
 source, scope and sample size attached. The coefficients remain 60/40. The
 original native model, frozen artifacts, price independence and budget filters
-are preserved. No model was retrained and no artifact was promoted to validated
-business-survival prediction.
+are preserved. The active author's native weights were not retrained. Additional
+fold models were trained offline for evaluation; no artifact was promoted to
+validated business-survival prediction.
+
+## December 7 final technical release
+
+The provided `survival_experiments.zip` has SHA-256
+`21b7bb3b16110a3210ddf291f670f42725e440f7d3bba6dfdb3e0d9574de5532`.
+All 44 original files were extracted with normalized Windows paths, checked for
+unsafe paths/links and verified unchanged after testing. Private training data,
+native weights, accounts and local configuration remain outside Git.
+
+Jas's `fb6cdbb` release and `main` merge `d1f1ea6` are ancestors of integration
+commit `6620753`. The integration retains local menu/recipe tools, operating
+details, efficient asset/summary loading and missing-data safeguards. The new
+Firebase account interface, workspace ownership, Google linking and account
+recovery flows come from Jas's release. Authentication browser tests use a
+disposable provider double; real provider credentials/deployment remain separate.
+
+| Candidate | Technical decision | Basis |
+| --- | --- | --- |
+| Supplied full baseline, 50 native inputs | Selected and approved for this capstone ranking release | Preserves Atharv's original native model, 60/40 combination and reference assumptions. |
+| Supplied reduced top-5, seven native inputs | Native outputs verified; remains experimental | The supplied metrics reuse selection folds. Fresh training-only selection did not demonstrate an overall advantage. |
+| Supplied reduced top-8, ten native inputs | Native outputs verified; remains experimental | No basis to promote from the selection-biased supplied metric. |
+| Reweighted full model | Supplied output/metadata audited; not selected | Retain the unchanged baseline; no income reweighting was requested. |
+| Bronx shortlist minimum | Not enabled | This is an additional product-selection policy requiring a separate explicit choice. All five boroughs remain supported. |
+
+### Reproduction and the date-parsing correction
+
+All **1,000 listing scores and their exact ordering** were reproduced for each
+of the baseline, top-5 and top-8 models: **3,000 matched listing predictions**,
+with **0.0 difference** at the supplied export's two-decimal percentage precision.
+The original native model and feature-order metadata are checksum-pinned.
+
+The supplied baseline tract export differed for 22 of 2,327 tracts, by at most
+0.007421 in its archive-proxy component. The cause was reproduced exactly:
+single-format `pd.to_datetime(..., errors='coerce')` discarded **742 valid
+timestamp-formatted closure dates**, causing some competitors to appear open.
+Repeating that parsing matched all supplied tract outputs within `1e-7`.
+The adapter explicitly parses mixed ISO date/date-time formats, matching the
+supplied listing-inference interpretation and retaining all valid closures.
+The corrected 22 tract values are recorded; the original archive/export is intact.
+A dedicated regression ensures that a timestamp-formatted closure is not
+resurrected as an active competitor. Invalid nonblank source dates fail closed.
+
+### Experiment evaluation
+
+The original supplied out-of-fold reports were reproduced from all four saved
+OOF files, each containing 18,860 rows. A separate comparison used five outer
+neighborhood folds, three inner folds, training-only feature importance and
+correlation pruning, and inner-fold selection of boosting rounds. Outer test
+labels were excluded from those decisions. A constant AFT comparator was fitted
+only to each training fold. No supplied active native weights were changed.
+
+![Nested neighborhood evaluation with conditional bootstrap intervals](figures/atharv_nested_comparison_2026-12-07.svg)
+
+The full procedure's C-index was **0.5646**, versus **0.5593** for the nested
+top-5 selection procedure. The matched difference was **-0.00528**, with a 95%
+paired neighborhood-bootstrap interval of **[-0.01852, 0.00683]**. This provides
+no demonstrated overall improvement from reduction. These are algorithm-level
+cross-validation diagnostics on archive proxies, conditional on the fitted
+predictions; the data were previously examined. They do not establish untouched
+external validation, opening-date covariate validity or business-survival accuracy.
+The newly selected five features can differ between folds; this result must not
+be mislabeled as an independent test of the supplied fixed top-5 fitted artifact.
+
+### Operational acceptance and scope
+
+- **702 demo Python tests**, **83 research-code tests**, **41 backend tests**
+  including both PostGIS tests in a removed disposable database, and **66 frontend
+  Node tests** passed. Focused follow-up checks passed after the final metadata
+  and Advisor disclosure edits.
+- The **200-test model acceptance suite** and installed-data probes passed with
+  `--require-atharv`; the gate now fails if only the prior four-feature model is
+  connected. It also checks the approved model, source hashes, implementation,
+  configuration and live data identity against the release record. A deliberate
+  wrong-model-version check correctly failed without modifying active files.
+- **92 ranking scenarios** passed: all 62 cuisine categories citywide, plus six
+  representative concepts in every borough. Guest spend did not change model
+  scores, and the exact 60/40 coefficients held throughout.
+- All **2,243 eligible live tracts** return scores. **14** use labeled component
+  estimates. Existing reference hierarchy, sample counts, no chained imputation,
+  no arbitrary score without evidence, and user constraints are preserved.
+- The model's current-context master and archive inventory are frozen from the
+  author's handoff. Source vintages vary. `latest_snapshot` describes the archive,
+  not a verified observation cutoff for every master covariate. Native inference
+  retains independent-restaurant and reference-opening-year assumptions.
+- Author listing parity uses actual supplied listing coordinates. Dashboard
+  property rankings retain their disclosed inherited tract context and separate
+  space-match index; they are not verified storefront survival predictions.
+- Customer-access bundles were refreshed against the active master. Route reuse
+  requires identical ordered identities/coordinates, network and routing
+  settings, and a valid route checksum. Demographic values are recomputed from
+  the new master. The stricter upstream stale-master guard remains enabled.
+- Desktop/mobile account and full product journeys passed, including menu costs,
+  planning, exports, persistence, guest import, recovery and deletion. Google
+  sign-in/linking passed against the SDK/provider test double. Installed-data
+  checks passed for an estimated-input area beyond the shortlist, source
+  disclosure, refresh persistence, unknown places, dark mode and 390px/320px layouts.
+
+Reproduce the native/experiment audit without changing active configuration:
+
+```bash
+.venv/bin/python scripts/evaluate_atharv_experiments.py \
+  --handoff data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments \
+  --configs data/output/atharv_final_20261207 \
+  --output data/output/atharv_final_20261207/new_verification_run --nested
+
+.venv/bin/python scripts/check_model_readiness.py --verify --require-atharv \
+  --output /tmp/groundwork-final-readiness.json
+```
+
+The first command requires a new output directory and the supplied private
+handoff. Read-only evidence is retained in
+`data/output/atharv_final_20261207/validation_v2` and
+`.local-backups/20261207`. The current implementation commit and exact source,
+model, data and configuration fingerprints are recorded in the approval JSON
+and local freeze manifest. No GitHub push or public deployment is implied by
+this technical signoff. Existing research-only/scientific-production restrictions
+remain truthful.
 
 ## Verified source state
 

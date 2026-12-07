@@ -43,3 +43,10 @@ Google sign-in requires the Google provider to be enabled in the configured Fire
 ## Interpreting the results
 
 Scores are relative screening measures. They help narrow a search but do not predict sales or establish a restaurant’s likelihood of success. Property records include sourced leads and synthetic scenarios. Confirm availability, permitted use, pricing and lease terms independently. Financial projections depend on the operator’s inputs. See the [property data guide](demo/PROPERTY_DATA.md) for provenance and coverage.
+
+The December 7 local model release uses Atharv's supplied native baseline with the
+fixed 60/40 archive-proxy/cuisine-gap rule and labeled missing-data estimates.
+See the [model verification and release record](docs/MODEL_BASE_CASES_2026-12-02.md)
+and [technical approval](docs/MODEL_APPROVAL_2026-12-07.json). The private handoff
+and checked local model configuration are required to reproduce that exact
+release; the packaged historical prototype remains a separately identified fallback.

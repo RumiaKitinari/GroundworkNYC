@@ -1,0 +1,226 @@
+{
+  "schema": "groundwork-technical-model-release-v1",
+  "review_date": "2026-12-07",
+  "recorded_at_utc": "2026-12-07T17:41:57.480594+00:00",
+  "decision": "approved_for_local_capstone_relative_ranking",
+  "final_capstone_technical_release_approved": true,
+  "scientific_production_approval": false,
+  "validated_business_survival": false,
+  "public_deployment_performed": false,
+  "reviewer": "Codex automated technical verification under the project owner request; no institutional certification implied",
+  "release_branch": "finalized/atharv-jas-2026-12-07",
+  "implementation_commit": "662075330ec7222be723c9411c04c69ba051284a",
+  "integrated_main": "d1f1ea6c49818e60dfd467fb4d841e2351766fdd",
+  "jas_frontend_commit": "fb6cdbb087f25396c4f4e4015d23aee761682df8",
+  "selected_candidate": "baseline",
+  "model_version": "atharv-baseline-aft-8abca1110044",
+  "native_feature_count": 50,
+  "ranking_weights": {
+    "survival": 0.6,
+    "cuisine_gap": 0.4
+  },
+  "archive_sha256": "21b7bb3b16110a3210ddf291f670f42725e440f7d3bba6dfdb3e0d9574de5532",
+  "original_handoff_files_unchanged": 44,
+  "active_native_model_retrained": false,
+  "offline_evaluation_fold_training_performed": true,
+  "model_sources": {
+    "model": {
+      "path": "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/survival_model.json",
+      "sha256": "8abca11100448cb537ca7ee003719f30e639b4b435ea4aefca279c30889f7620"
+    },
+    "model_metadata": {
+      "path": "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/model_meta.json",
+      "sha256": "99448c26a5dd92dff9bf1b4dddd6a0cabdb6afe827ee2c16bf0e9dced20cbd59"
+    },
+    "master": {
+      "path": "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/data/master_tract_features.csv",
+      "sha256": "8601fadf09bd20a33e46ccd77d0cd93a640f96d8ce2fe8d9fba92b223b917db7"
+    },
+    "lifespans": {
+      "path": "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/outputs/restaurant_lifespans.csv",
+      "sha256": "6949042586bc59d31fb22db3e6e7f845a3c8ded32b4a09da57d206997ab82b00"
+    },
+    "feature_builder": {
+      "path": "demo/atharv_features.py",
+      "sha256": "b18bd6fb2595008bd79c9e4df7e0f2df42c71145ad95c43aa78faffcda532c71"
+    },
+    "cuisine_scores": {
+      "path": "demo/model_assets/archive_proxy_v1/hex_cuisine_scores.csv",
+      "sha256": "4fa23cb47aa5fc0c611a1ab83dbf87e0a392203cc1c58297d47fdaeb18a6ef43"
+    },
+    "general_cuisine_scores": {
+      "path": "demo/model_assets/archive_proxy_v1/general_restaurant_gap.csv",
+      "sha256": "fbd892d97c6c424ed601420a25998f69f9c6fbac2b6728ed8532f2b0542e7390"
+    }
+  },
+  "bundle_sha256": "c0065cbc9c573dbdf2733e487d16e902000bd87a86d5386fb2e321e45bb789ef",
+  "active_config_sha256": "3d4177003abc079243ce53c13034008595413e7dff47517904e53f22019d4fb7",
+  "validation_sha256": "1e42f44c9ad2a7c268a926a4a932884eb4c9962ec4bcc5f14019e94b62f919b8",
+  "live_context": {
+    "data_release": "20261207T164056Z_e6ffe529",
+    "master_feature_matrix_sha256": "cd584b7a188bdafc0b6a25d53bad155b59dcf9fbf33b8bc2b38f277fa1e75916",
+    "eligible_tracts": 2243,
+    "scorable_tracts": 2243,
+    "estimated_component_tracts": 14
+  },
+  "author_parity": [
+    {
+      "model_version": "atharv-baseline-aft-8abca1110044",
+      "candidate": "baseline",
+      "native_features": 50,
+      "matched_listings": 1000,
+      "maximum_export_difference": 0.0,
+      "exact_rank_order": true,
+      "passed": true,
+      "tract_reference_rows": 2327,
+      "tract_maximum_difference": 0.007421081843030919,
+      "tract_export_reconciliation": {
+        "legacy_export_reproduced_maximum_difference": 4.748211646088407e-08,
+        "valid_closure_dates_silently_discarded_by_legacy_coercion": 742,
+        "corrected_tract_scores": 22,
+        "rule": "Explicit mixed-format date parsing, consistent with the supplied listing inference.",
+        "original_model_and_inputs_unchanged": true
+      }
+    },
+    {
+      "model_version": "atharv-reduced_k5-aft-603440fb13ae",
+      "candidate": "reduced_k5",
+      "native_features": 7,
+      "matched_listings": 1000,
+      "maximum_export_difference": 0.0,
+      "exact_rank_order": true,
+      "passed": true
+    },
+    {
+      "model_version": "atharv-reduced_k8-aft-7cf02e25bc0b",
+      "candidate": "reduced_k8",
+      "native_features": 10,
+      "matched_listings": 1000,
+      "maximum_export_difference": 0.0,
+      "exact_rank_order": true,
+      "passed": true
+    }
+  ],
+  "experiment_comparison": {
+    "rows": 18860,
+    "protocol": "5 outer NTA folds; feature selection and round selection within 3 inner NTA folds",
+    "full_procedure_c_index": {
+      "estimate": 0.5645821787055854,
+      "comparable_pairs": 32478,
+      "pair_method": "sampled_300000_ordered_pairs",
+      "nta_cluster_bootstrap_95_ci": [
+        0.5488658087385399,
+        0.5830974864654326
+      ],
+      "bootstrap_replicates_used": 200
+    },
+    "nested_top5_c_index": {
+      "estimate": 0.5593016811380012,
+      "comparable_pairs": 32478,
+      "pair_method": "sampled_300000_ordered_pairs",
+      "nta_cluster_bootstrap_95_ci": [
+        0.5383338572831032,
+        0.5776637980995654
+      ],
+      "bootstrap_replicates_used": 200
+    },
+    "paired_difference": {
+      "candidate_minus_reference": -0.005280497567584211,
+      "comparable_pairs": 32478,
+      "paired_nta_bootstrap_95_ci": [
+        -0.018515368238336695,
+        0.006826023880862466
+      ],
+      "scope": "Conditional on fitted models and proxy labels; not training uncertainty or verified survival improvement"
+    },
+    "saved_fixed_top5_artifact_independently_validated": false,
+    "globally_untouched_external_validation": false
+  },
+  "candidate_decisions": {
+    "baseline": "selected",
+    "reduced_k5": "native_parity_verified_remains_experimental",
+    "reduced_k8": "native_parity_verified_remains_experimental",
+    "reweighed": "supplied_native_metadata_and_oof_report_audited_not_selected",
+    "bronx_shortlist_minimum": "not_enabled_no_quota_or_borough_exclusion"
+  },
+  "tests": {
+    "demo_python": 702,
+    "research_code_python": 83,
+    "backend_python": 41,
+    "database_tests_skipped": 0,
+    "frontend_node": 66,
+    "model_acceptance_subset": 200,
+    "ranking_scenarios": 92,
+    "account_and_product_browser": "passed_desktop_and_mobile_disposable_provider",
+    "google_browser": "passed_desktop_and_mobile_disposable_sdk_provider",
+    "installed_data_browser": {
+      "passed": true,
+      "target": "36061023802",
+      "weights": {
+        "cuisine_gap": 0.4,
+        "survival": 0.6
+      },
+      "missingComponentSource": "neighborhood",
+      "referenceCount": 13,
+      "searchBeyondShortlist": true,
+      "refreshPreservesSelection": true,
+      "unknownAreaReturnsExplanation": true,
+      "mobile": [
+        {
+          "width": 390,
+          "overflow": false
+        },
+        {
+          "width": 320,
+          "overflow": false
+        }
+      ],
+      "errors": []
+    },
+    "local_release_gate": "ready_for_screening_demo"
+  },
+  "runtime_versions": {
+    "python": "3.14.2",
+    "xgboost": "3.4.1",
+    "numpy": "2.5.3",
+    "pandas": "3.0.6",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1"
+  },
+  "scope_limits": [
+    "Archive disappearance is a proxy for closure; business outcomes are not independently verified.",
+    "Author current-context covariates are not verified opening-date features; source vintages vary.",
+    "Independent restaurant and reference opening year assumptions are preserved.",
+    "Native supplied listing parity is distinct from inherited tract-level context in dashboard property rankings.",
+    "Google/Firebase browser regressions use doubles, not a live production-provider certification."
+  ],
+  "evidence_directory": ".local-backups/20261207/verification",
+  "rollback_directory": ".local-backups/20261207",
+  "implementation_sha256": "2f37a7c5f86495b5ba85d12b837830f5862f6fbddd28dbdfcd9500f4d5eefde8",
+  "release_identity_gate": {
+    "passed": true,
+    "checks": {
+      "technical_release_approved": true,
+      "model_version": true,
+      "model_sources": true,
+      "implementation": true,
+      "active_config": true,
+      "live_data_release": true,
+      "live_master": true
+    },
+    "rejects_wrong_model_version": true
+  },
+  "spatial_verification": {
+    "passed": true,
+    "backend_health": {
+      "status": "ok",
+      "snapshot": "screening_final_20261207_approved_1",
+      "cache_required": false
+    },
+    "tile_snapshot": "screening_final_20261207_approved_1",
+    "data_release": "20261207T164056Z_e6ffe529",
+    "nonempty_tile_features": 97,
+    "repeat_tile_cache": "HIT",
+    "model_source_type": "atharv_archive_proxy_aft"
+  }
+}

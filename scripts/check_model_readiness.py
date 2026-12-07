@@ -39,6 +39,25 @@ def run(verify=False,require_atharv=False):
     report['atharv_implementation_required']=require_atharv
     report['required_implementation_present']=(not require_atharv or
         report['runtime'].get('model_source_type')=='atharv_archive_proxy_aft')
+    if require_atharv:
+        approval_path=ROOT/'docs/MODEL_APPROVAL_2026-12-07.json'
+        try:
+            approval=json.loads(approval_path.read_text())
+            engine,_=module.model_state(module.app.config['SURVIVAL_CONFIG'])
+            active_config=Path(module.app.config['SURVIVAL_CONFIG'])
+            identity={
+                'technical_release_approved':approval.get('final_capstone_technical_release_approved') is True,
+                'model_version':report['runtime'].get('model_version')==approval.get('model_version'),
+                'model_sources':getattr(engine,'bundle',{}).get('sources')==approval.get('model_sources'),
+                'implementation':implementation_digest==approval.get('implementation_sha256'),
+                'active_config':hashlib.sha256(active_config.read_bytes()).hexdigest()==approval.get('active_config_sha256'),
+                'live_data_release':report['runtime'].get('data_release')==approval.get('live_context',{}).get('data_release'),
+                'live_master':hashlib.sha256((module.integrated_directory()/'master_tract_features.csv').read_bytes()).hexdigest()==approval.get('live_context',{}).get('master_feature_matrix_sha256'),
+            }
+        except (OSError,ValueError,TypeError):
+            identity={'approval_record_available':False}
+        report['approved_release_identity']=identity
+        report['required_implementation_present'] &= all(identity.values())
     if readiness.status_code!=200:
         report['gate']='failed';return report
     package=module.integrated_package()
