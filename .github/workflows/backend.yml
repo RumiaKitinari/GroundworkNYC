@@ -39,9 +39,13 @@ jobs:
           demo/test_web_performance.py demo/test_entry.py
           demo/test_model_base_cases.py demo/test_evidence_policy.py
           demo/test_atharv_model.py
+          demo/test_portable_release.py
+          demo/test_release_readiness.py codes/test_access_paths.py
           demo/test_workspace_planning.py
         env:
           PYTHONPATH: demo
+      - name: Verify the complete public model and dashboard snapshot
+        run: python start_groundwork.py --no-install --check
       - run: npm ci --prefix backend/browser
       - run: cd backend/browser && npx playwright install --with-deps chromium
       - run: node backend/browser/smoke.cjs

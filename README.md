@@ -15,17 +15,25 @@ Groundwork NYC helps restaurant operators decide where to look for a space and w
 
 ## Run locally
 
-Use Python 3.11. From the repository root:
+Download the **`finalized-groundwork-otis`** branch or clone it explicitly:
 
 ```sh
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r demo/requirements-production.txt
-.venv/bin/python -m flask --app demo/app.py run --host 127.0.0.1 --port 5001 --no-reload
+git clone --branch finalized-groundwork-otis --single-branch https://github.com/RumiaKitinari/GroundworkNYC.git
+cd GroundworkNYC
+python3.12 start_groundwork.py
 ```
 
-Open [Groundwork on localhost](http://localhost:5001). For a first look without the team dataset, open the [published Site Advisor sample](http://localhost:5001/?advisor=sample) and continue as a guest.
+For a downloaded ZIP, extract it and run `python3.12 start_groundwork.py` from its root. On Windows use `py -3.12 start_groundwork.py`. Python 3.12 is recommended; 3.13 and 3.14 are also accepted. Initial setup needs internet access to install Python dependencies.
 
-For the full dashboard, place the integrated release at `data/integrated/current` or set `GROUNDWORK_DATA_DIR` to its directory before starting Flask. The Streets map also uses the local NYC tile package. Aerial imagery and 3D styles require network access. See the [data setup guide](demo/OTIS_LOCAL_SETUP.md) for the expected files.
+The launcher verifies and installs the bundled model, full integrated NYC snapshot, walking graph, local map tiles, customer-access caches, recipes, price references, subway profiles and concept images. It creates `.venv` and starts the full dashboard at [localhost:5001](http://localhost:5001). Continue as a guest to use the tools without an account. Existing files that differ from the snapshot are preserved and reported.
+
+To verify the installed release without starting the server:
+
+```sh
+python3.12 start_groundwork.py --check
+```
+
+The complete data bundle is about 277 MiB compressed and 632 MiB installed. No teammate's computer, private handoff link, PostGIS, Redis or Git installation is required for a source-ZIP launch. The optional spatial backend has its own [setup guide](backend/README.md). Aerial imagery, 3D styles and Firebase account services require internet access and their provider configuration. The [snapshot guide](release_assets/README.md) describes included files and attribution.
 
 Create a restaurant brief to populate Explore. Guest work stays in the browser. Sign in to save concepts and plans to an account, or import guest work when prompted.
 
@@ -44,9 +52,10 @@ Google sign-in requires the Google provider to be enabled in the configured Fire
 
 Scores are relative screening measures. They help narrow a search but do not predict sales or establish a restaurant’s likelihood of success. Property records include sourced leads and synthetic scenarios. Confirm availability, permitted use, pricing and lease terms independently. Financial projections depend on the operator’s inputs. See the [property data guide](demo/PROPERTY_DATA.md) for provenance and coverage.
 
-The December 7 local model release uses Atharv's supplied native baseline with the
+The December 7 finalized model release uses Atharv's supplied native baseline with the
 fixed 60/40 archive-proxy/cuisine-gap rule and labeled missing-data estimates.
 See the [model verification and release record](docs/MODEL_BASE_CASES_2026-12-02.md)
-and [technical approval](docs/MODEL_APPROVAL_2026-12-07.json). The private handoff
-and checked local model configuration are required to reproduce that exact
-release; the packaged historical prototype remains a separately identified fallback.
+and [technical approval](docs/MODEL_APPROVAL_2026-12-07.json). This branch includes
+the saved models, original author inputs and checked configuration in the
+verified runtime bundle. The launcher selects that approved native baseline;
+the earlier packaged historical prototype remains separately identified.

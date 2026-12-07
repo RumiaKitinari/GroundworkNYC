@@ -1,20 +1,23 @@
 """Resolve paths in a published customer-access bundle after moving the data tree."""
-from pathlib import Path
-
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 DATA_ROOT = Path(__file__).resolve().parents[1] / "data"
 
 
 def bundle_path(value):
     path = Path(value)
-    if path.is_absolute() and not path.exists():
-        for parent in path.parents:
-            if parent.name == "data":
-                relative = path.relative_to(parent)
-                if ".." not in relative.parts:
-                    return DATA_ROOT / relative
+    portable = PurePosixPath(str(value).replace('\\', '/'))
+    absolute = path.is_absolute() or portable.is_absolute() or PureWindowsPath(value).is_absolute()
+    if absolute:
+        for index in range(len(portable.parts) - 1, -1, -1):
+            if portable.parts[index] == "data":
+                relative = portable.parts[index + 1:]
+                if ".." not in relative:
+                    relocated = DATA_ROOT.joinpath(*relative)
+                    if relocated.exists() or not path.exists():
+                        return relocated
                 break
-    return path
+    return path if absolute else DATA_ROOT.parent / path
 
 
 def access_manifest(directory):

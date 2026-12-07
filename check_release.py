@@ -1,5 +1,6 @@
 """Read-only local release gate. Never downloads, publishes, stages or trains."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,22 @@ def staged_issues(root=ROOT):
         ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], cwd=root
     ).decode().split("\0")
     issues = []
+    # The owner explicitly requested this public, complete runnable snapshot.
+    # Only archive parts pinned by the staged public manifest get this exception.
+    public_parts = {}
+    staged_manifest = subprocess.run(
+        ["git", "show", ":release_assets/manifest.json"], cwd=root,
+        capture_output=True, check=False,
+    )
+    if staged_manifest.returncode == 0:
+        try:
+            manifest = json.loads(staged_manifest.stdout)
+            if (manifest.get("schema") == "groundwork-portable-runtime-v1"
+                    and manifest.get("accounts_and_credentials_included") is False):
+                public_parts = {"release_assets/" + item["file"]: item for item in manifest["parts"]
+                    if re.fullmatch(r"groundwork-finalized-v1\.tar\.gz\.\d{3}", item["file"])}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            public_parts = {}
     for name in filter(None, names):
         path = Path(name)
         private = (name.startswith(("data/", "instance/", ".venv/")) and name != "data/.gitignore")
@@ -25,6 +42,13 @@ def staged_issues(root=ROOT):
             issues.append({"file": name, "reason": "Private data, account store or model artifact staged"})
             continue
         size = int(subprocess.check_output(["git", "cat-file", "-s", ":" + name], cwd=root))
+        if name in public_parts:
+            item = public_parts[name]
+            blob = subprocess.check_output(["git", "show", ":" + name], cwd=root)
+            if (size != item.get("bytes") or size > 45 * 1024 * 1024
+                    or hashlib.sha256(blob).hexdigest() != item.get("sha256")):
+                issues.append({"file": name, "reason": "Public runtime archive differs from its reviewed manifest"})
+            continue
         if size > 5 * 1024 * 1024:
             issues.append({"file": name, "reason": "Large staged file requires explicit review"})
             continue

@@ -1,4 +1,6 @@
 import importlib.util
+import hashlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -40,3 +42,22 @@ def test_staged_credentials_are_reported_without_values(tmp_path):
     subprocess.run(["git", "add", "oops.txt"], cwd=tmp_path, check=True)
     issues = release_check.staged_issues(tmp_path)
     assert issues == [{"file": "oops.txt", "reason": "Possible credential in staged content"}]
+
+
+def test_public_runtime_exception_pins_the_staged_archive_bytes(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    assets = tmp_path / 'release_assets'
+    assets.mkdir()
+    name = 'groundwork-finalized-v1.tar.gz.001'
+    payload = b'fabricated snapshot part'
+    manifest = {'schema': 'groundwork-portable-runtime-v1', 'accounts_and_credentials_included': False,
+                'parts': [{'file': name, 'bytes': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}]}
+    (assets / name).write_bytes(payload)
+    (assets / 'manifest.json').write_text(json.dumps(manifest))
+    subprocess.run(["git", "add", "release_assets"], cwd=tmp_path, check=True)
+    assert release_check.staged_issues(tmp_path) == []
+    (assets / name).write_bytes(b'changed archive')
+    subprocess.run(["git", "add", "release_assets"], cwd=tmp_path, check=True)
+    issues = release_check.staged_issues(tmp_path)
+    assert issues == [{'file': 'release_assets/' + name,
+                      'reason': 'Public runtime archive differs from its reviewed manifest'}]

@@ -1,0 +1,753 @@
+{
+  "schema": "groundwork-portable-runtime-v1",
+  "version": "finalized-2026-12-07-v1",
+  "data_release": "20261207T164056Z_e6ffe529",
+  "model_version": "atharv-baseline-aft-8abca1110044",
+  "ranking_weights": {
+    "survival": 0.6,
+    "cuisine_gap": 0.4
+  },
+  "archive_bytes": 290379757,
+  "installed_bytes": 661872457,
+  "accounts_and_credentials_included": false,
+  "source": "Explicit project-owner authorization to publish the complete runnable capstone snapshot",
+  "parts": [
+    {
+      "file": "groundwork-finalized-v1.tar.gz.001",
+      "bytes": 47185920,
+      "sha256": "3bb1bdabca7eae713b02a52ffd428a9f64750ad6f376af115bfcbf68eed9cb7c"
+    },
+    {
+      "file": "groundwork-finalized-v1.tar.gz.002",
+      "bytes": 47185920,
+      "sha256": "07e334a322d450b92871d5d35a3dc7faf953aef54f61af4385ac80b97a1f2d13"
+    },
+    {
+      "file": "groundwork-finalized-v1.tar.gz.003",
+      "bytes": 47185920,
+      "sha256": "11f7554795fe505b9d9091528d313994ec7656fc64db79309ec9a882569f82a8"
+    },
+    {
+      "file": "groundwork-finalized-v1.tar.gz.004",
+      "bytes": 47185920,
+      "sha256": "20e2a4b44fc3d6ed8b42a49ea5942b16671a7968831200aa1e7e1462d70efb51"
+    },
+    {
+      "file": "groundwork-finalized-v1.tar.gz.005",
+      "bytes": 47185920,
+      "sha256": "9651086ce0f0aa3e2fde0423a287cd9d349b6eb11734139ec4776af0c511a84e"
+    },
+    {
+      "file": "groundwork-finalized-v1.tar.gz.006",
+      "bytes": 47185920,
+      "sha256": "535f58911d47c9be94a54af402faa489265405b14f7b665bbb9fa31c28675bc0"
+    },
+    {
+      "file": "groundwork-finalized-v1.tar.gz.007",
+      "bytes": 7264237,
+      "sha256": "c73e82a26b0bfb482060607786b2336ff14ad1b1bb8c74bc2f94b57d977b05cb"
+    }
+  ],
+  "files": {
+    "data/concept_images/american.png": {
+      "bytes": 2767785,
+      "sha256": "c29eb006cd1be67113313ee06e7da274ba3e995526f4325bd7ac8a800c50891a"
+    },
+    "data/concept_images/barbecue.jpg": {
+      "bytes": 86076,
+      "sha256": "33779c34612e7225198e293fe262c2e8a8e056c0e8c11616e1f9bff31c1a4d72"
+    },
+    "data/concept_images/eastern_european.png": {
+      "bytes": 3991115,
+      "sha256": "90eba862ee60db7b943f78ee2e4f42af939b694c57afdc0b6e16ee9d38480ee2"
+    },
+    "data/concept_images/filipino.jpg": {
+      "bytes": 115446,
+      "sha256": "ee13e65e6ed15ad5cc7f0cd2fb8e97dc0105a9c1625369c7a60833fa18a45552"
+    },
+    "data/concept_images/french.jpg": {
+      "bytes": 123771,
+      "sha256": "9d321b9b6ce0441b028c8ecf263d55abcd9a1cb9be7a753f4d7c5c39d9541129"
+    },
+    "data/concept_images/general.jpg": {
+      "bytes": 208269,
+      "sha256": "215c95618c0bc9d8da016fb4aebddc2ea5cbec691c85770f40e388d6c04532cb"
+    },
+    "data/concept_images/german_central.jpg": {
+      "bytes": 169581,
+      "sha256": "5828e263719dac5dccc5c69881091c84cb4466b07f97e21261753bc7c15abd0d"
+    },
+    "data/concept_images/greek.jpg": {
+      "bytes": 484891,
+      "sha256": "833967dad5e346b042e9e89b12897ab574c2afd3376563f058a6897dc08463fd"
+    },
+    "data/concept_images/indian.jpg": {
+      "bytes": 113430,
+      "sha256": "9bcf87f6ac97f8e104c39705f0ff861e17861eeef1ab7c324965dbe2a258e775"
+    },
+    "data/concept_images/indonesian_malaysian.jpg": {
+      "bytes": 338019,
+      "sha256": "ca4c1e66b7fbee31b66a63a26d0bbf8dcb5fcb2dc9c403076356cf45e35739c9"
+    },
+    "data/concept_images/italian.jpg": {
+      "bytes": 367881,
+      "sha256": "b63cc64e73a89e58867f5b73366ff8111cc833908a0eaae0fc537364fb7c1864"
+    },
+    "data/concept_images/jamaican.jpg": {
+      "bytes": 444504,
+      "sha256": "eb0cbb24dbfeed4b10d11e86608c262901d927f8c8f753956c1fb0891060b48f"
+    },
+    "data/concept_images/japanese.jpg": {
+      "bytes": 78979,
+      "sha256": "de26601854c6542484d45a09dfbed9ac1f26cf6cf333e2fbec5e8b26180c1f2f"
+    },
+    "data/concept_images/korean.jpg": {
+      "bytes": 110939,
+      "sha256": "bf48c63bf821f16637ccb1e489737bb1bdcfa14ffbc0a031dda73c3a68a8aa35"
+    },
+    "data/concept_images/manifest.json": {
+      "bytes": 6231,
+      "sha256": "43349d130d7be0a59d067b250bf6c64ee93a52ff5c1200da614308221d8afdd4"
+    },
+    "data/concept_images/mediterranean.png": {
+      "bytes": 1881636,
+      "sha256": "e5dc64ec03638db58af069254c4ec23519f3fa887312ee64b361e19a3e134523"
+    },
+    "data/concept_images/mexican.png": {
+      "bytes": 6513541,
+      "sha256": "5e959f0b3272f8948d8108526142fc6070c1e8895ce940a0cffef59420a07cee"
+    },
+    "data/concept_images/middle_eastern.jpg": {
+      "bytes": 105154,
+      "sha256": "76abee6be5397c4deb73d45a882609b645fdd578e2738d8d06019ebdf679e0e1"
+    },
+    "data/concept_images/pakistani_bangladeshi.png": {
+      "bytes": 4980034,
+      "sha256": "10fa661459203a813c71b07da90c94e3a4bb6328de978f9c19c6c21ff47398b4"
+    },
+    "data/concept_images/peruvian.jpg": {
+      "bytes": 320458,
+      "sha256": "a6f8b89d72b9ce71e4df11ce7f3f334435c0a9a7552ea597880468972bdf30c6"
+    },
+    "data/concept_images/portuguese.jpg": {
+      "bytes": 258030,
+      "sha256": "801a1f151a60cb371c5aee57daa5f3e5cc580393e4ed0fc6d1bfd4775d910785"
+    },
+    "data/concept_images/puerto_rican.jpg": {
+      "bytes": 119439,
+      "sha256": "47954c2c9e6614bd4157be9cd1b5683e1433f094be21f82c7a1925ba16f192da"
+    },
+    "data/concept_images/salads_bowls.png": {
+      "bytes": 549556,
+      "sha256": "8b10b9b85f0604ad2f421236058f632d4b1b4159bf7d515963b059fe01bc1176"
+    },
+    "data/concept_images/seafood.jpg": {
+      "bytes": 508884,
+      "sha256": "426e41e3ea46f4f63f8aa2f07752beddefdbdab49a35b891ec47f17a7fbf0efb"
+    },
+    "data/concept_images/southern_soul.jpg": {
+      "bytes": 294840,
+      "sha256": "4238a714c82d64d2fac3d349104806cd293ee9fb9bebe7dd12677375f4e52c45"
+    },
+    "data/concept_images/spanish.jpg": {
+      "bytes": 114928,
+      "sha256": "c2cae72ba14cacde6ff4e26bb2f3d95320f115191bf392ad123d08d38b4afbbe"
+    },
+    "data/concept_images/steakhouse.jpg": {
+      "bytes": 112947,
+      "sha256": "4a1f0e38f10484fa6eda70312ae44aaaeaefe6af39640536ea8629c8c75757b7"
+    },
+    "data/concept_images/taiwanese.jpg": {
+      "bytes": 118958,
+      "sha256": "cd8913a27038cf8fa69b7f51c32f66982ec7212dc0cbfcfddcda8f0d0712609f"
+    },
+    "data/concept_images/thai.jpg": {
+      "bytes": 156988,
+      "sha256": "4d03c3ce5157d19fab683871e062679e062cc98eaed520b419fc6b460073fe46"
+    },
+    "data/concept_images/turkish.png": {
+      "bytes": 1680840,
+      "sha256": "28b75600b265d3b557d5f4a2d904beb3c4d411dc4c90fd14fbe286aac25e32c6"
+    },
+    "data/concept_images/vietnamese.jpg": {
+      "bytes": 96483,
+      "sha256": "65b65bdc61da28d265a091433ea47aed52eae8970140cdd5fb38ec3b8decebac"
+    },
+    "data/concept_images/west_african.png": {
+      "bytes": 7100424,
+      "sha256": "f4de1949e4c5b6c050167f19760809607271352763bcaf55fa3d0ec7c160994f"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/README.md": {
+      "bytes": 2066,
+      "sha256": "d2c3255c39d2d49ac299968b9f8a947c52f4e1afbf0e489d1764c42e1e7fcdf3"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/data_dictionary.csv": {
+      "bytes": 75253,
+      "sha256": "e49e8f92740a706ee6a634ee8f01937b9a13e4f3b001d575826259fa6bd7f43d"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/citibike_stations_august_2026.csv": {
+      "bytes": 281875,
+      "sha256": "9baddcdc053b9ba122543ba7d04ec832577df4007f76b5be8a71e741d45d3171"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/citibike_stations_latest_month.csv": {
+      "bytes": 254610,
+      "sha256": "968ab8d073c6812e42fffa5d560d6c408865d2a056a1da22ac7cf77c753357c1"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/current_restaurants.csv": {
+      "bytes": 8263773,
+      "sha256": "cc55e9c7287e0ac12f46477175eadc1b3d2e11f75d276bb91aeaa793a2d47a47"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/current_storefronts.csv": {
+      "bytes": 8072060,
+      "sha256": "df6e3ceb820ada86fa5308df44caefbfb9656613132dc3c68a3457dfd1081ab1"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/food_nightlife_pois.csv": {
+      "bytes": 4219917,
+      "sha256": "f9900d024047e9e7272441252d44beb6c728416c0d4c93feee6d88b02a116e09"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/pedestrian_count_sites_latest.csv": {
+      "bytes": 6600,
+      "sha256": "64ce6ac757a542cb6fb41c0f5d41a060673741b774b7c92f6933629d43e2b6fd"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/pedestrian_counts_long.csv": {
+      "bytes": 1648591,
+      "sha256": "7ed736381134776a946f0a24228c121fbdc7016fb88d418ec70b4e1191b0fb8c"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/subway_entrances.csv": {
+      "bytes": 102714,
+      "sha256": "c39f327406a50e602e4b06620de900840b3d2136506cb567526e60f2ff0b2346"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/subway_station_time_patterns.csv": {
+      "bytes": 17766,
+      "sha256": "bb828e2abc1260e60b1722f1fcd090012bc21487b5e20b52483e9151853b7465"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/entities/subway_stations_weekly_activity.csv": {
+      "bytes": 33474,
+      "sha256": "fdd9e9664d47ae6dacbbd3e52e29e276c11df511e2fdba23b7ec800471185787"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/epa_additional_provenance.json": {
+      "bytes": 176,
+      "sha256": "a288a1e5cff851a26287a9004bf096f928e47833a4154eddf6a3f534729130e9"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/feature_readiness.csv": {
+      "bytes": 5558,
+      "sha256": "0c2f7f16052a3b54bc0dcabbd8d52bba16867d3a82bd2780cfa04af69981bbea"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/acs_context_estimates_and_margins.csv": {
+      "bytes": 22778763,
+      "sha256": "765f328dcb469546f62bb93232187fac6e6282bb805045d86f912dcf14e3e558"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/community_district_events_2026.csv": {
+      "bytes": 2790,
+      "sha256": "1446d5f8e6b0ccd19fb562dea4021d7dbac578d3218423a5c8ba5da3f8b310e6"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/community_district_events_next_90_days.csv": {
+      "bytes": 2834,
+      "sha256": "a10d2f01b2ffb9313af9435dc5d935553230b47dca076b46363edee87d6a2860"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/community_district_historical_events.csv": {
+      "bytes": 27170,
+      "sha256": "7627f398b21f5c6fcec5a3ff097401aec78ac792c7cfea7443f13f7fe29cb0b2"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/daily_weather_central_park.csv": {
+      "bytes": 371383,
+      "sha256": "5aa6ed6eb5c20c38ad9058e040602466d832a9cba3dca0cf7c79afaa27c0f365"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/taxi_zone_monthly_activity.csv": {
+      "bytes": 16437,
+      "sha256": "c091f15e31bb4ef630cf10214f55bd7156b7bc44356b1b684f2629197b1c67df"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_acs_context.csv": {
+      "bytes": 945283,
+      "sha256": "76d864e729f60c834cd730065e2ed9428677ceb0fa4766a794818af3983d5798"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_citibike_activity.csv": {
+      "bytes": 178500,
+      "sha256": "ebc931b0a3420ecd93d81628f6f399c22f3aaa097fe227478c50e4dd1ed39534"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_competition.csv": {
+      "bytes": 129127,
+      "sha256": "276e4ab107d05bafe570fa14e1fbcc5fb067ae0cd0a40c1d0251df2ba6e6af61"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_completed_context.csv": {
+      "bytes": 1154417,
+      "sha256": "054eb98c475226c1e0796fca22f890c8a8f5700b7f088e4e8ad6bc9f7bbe1ed0"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_demographics_income.csv": {
+      "bytes": 198278,
+      "sha256": "7c567e31ebf9600be3fe7f6639ce9fb028d576bc077e936a48984033e353c5e6"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_epa_additional_context.csv": {
+      "bytes": 115549,
+      "sha256": "570857e6277517b3c72056bb1c3b40b2482784e88d674707a448ffb281830801"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_historical_event_context.csv": {
+      "bytes": 128805,
+      "sha256": "c077397d3028b89bfdc48148329ca45e90af6605ac78ae8c3df4dd6ae4b255a2"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_land_use.csv": {
+      "bytes": 205935,
+      "sha256": "d2c8eb9756ccb7c0fa38716977c40bcc74a796099a0ecc0fdb32bb9abc041a7f"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_master_spec_context.csv": {
+      "bytes": 536284,
+      "sha256": "885cae96cab79a43b4c7a6910f48a28af4e91d235e7a488467c2c74e21857ff2"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_pedestrian_access.csv": {
+      "bytes": 99852,
+      "sha256": "510c6cdbfbcd7c65331d60f01bf189d66d886cb529f3d800f935c282e064b64a"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_postal_license_context.csv": {
+      "bytes": 193339,
+      "sha256": "3dfd20188a0eb501135817523017a71b28adc535e1787f7ed1bbefbf6b7b1589"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_resident_jobs.csv": {
+      "bytes": 116055,
+      "sha256": "9f30f92cf8b8e4ffb8bf75b12b75f11b46d68d1fb925a07d15135975e14f6d3a"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_restaurant_quality.csv": {
+      "bytes": 106615,
+      "sha256": "87c8a1ffaa8904d0529b0939eb1dc148510953185116cd62798a5247db523411"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_storefront_availability.csv": {
+      "bytes": 43088,
+      "sha256": "e3b4de77dfc5cf6048450be9fef64a77597e71832ce4927486bc05bc0e08de73"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_storefront_rent_context.csv": {
+      "bytes": 70063,
+      "sha256": "939d69c39551c38ff620f5f14a92bd093fd8bc68da73130b29a49e9274291de9"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_subway_access.csv": {
+      "bytes": 161917,
+      "sha256": "d1100286cdc8cb665c82f59cf41ece47fdbedf3faf3f28b5fd7c8f81cbbc8323"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_subway_entrance_access.csv": {
+      "bytes": 82554,
+      "sha256": "908c28b9f1f1fb8a9b8235d0e54359391113b646b701dc5fbe9caa3924296986"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_subway_time_patterns.csv": {
+      "bytes": 214203,
+      "sha256": "241b79dc5ba424e60dad5ecc1b479fadf021c4a02574d3a1791af2b9a4f86122"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_taxi_activity.csv": {
+      "bytes": 251280,
+      "sha256": "ca71a09ebc78ff3ae8c69c9ac8cac644d592f874ec3d46f57534993dda2836df"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_taxi_zone_overlap.csv": {
+      "bytes": 127188,
+      "sha256": "a1cdb9f50b873d15868b3f20e842d9b7c9134bbe6c937d94d3e12e4771e7325c"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_walkability.csv": {
+      "bytes": 94406,
+      "sha256": "c8417eb9fae5b26b874259800d96763f258f15c716af4d9bc4badeaa1d75254b"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/tract_workers.csv": {
+      "bytes": 299269,
+      "sha256": "c6ec3c0d2dd1b93f926fc9f9f7e05883d0558cc231bcb72d6f90550a1201a76f"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/zip_food_business_patterns_2023.csv": {
+      "bytes": 95919,
+      "sha256": "2e08d9d9f0ed4969693eee5bfeca86523cad831307a5facb66cee2659809567c"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/zip_food_service_business_patterns.csv": {
+      "bytes": 8709544,
+      "sha256": "dabcb01367a99732d85593dd7b10bdfa7ac7cf36133c92ae8cb2e5602ac5e073"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/features/zip_food_service_business_patterns_2015.csv": {
+      "bytes": 7620588,
+      "sha256": "3806f71935f0f2e0266d79b843d416dc7fdef22a100ae9f0feb133034ca3c345"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/geography/nyc_2020_census_tracts.csv": {
+      "bytes": 399100,
+      "sha256": "1973ee07262059156f0ad97148ae1513ed7a4fdee5d9885e055794a2a97f2aee"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/geography/nyc_2020_census_tracts.geojson": {
+      "bytes": 5170330,
+      "sha256": "6ddc8997bc19fad3fd3b8bc8a4e9823530760b7c609bfaad36f9d3ea809df472"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/geography/tract_property_zip_crosswalk.csv": {
+      "bytes": 115736,
+      "sha256": "6c5b7707b382868e300bde4bf64bcdbac6f7271bf72a5784155a6fbaeb3f6430"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/geography/tract_taxi_zone_crosswalk.csv": {
+      "bytes": 253382,
+      "sha256": "9b690db5c1096ba743ace5a873bb463b867db60836408b2a0da702834135f4f9"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/master_completion_validation.json": {
+      "bytes": 1618,
+      "sha256": "040e14d188c791925e84a7b06183a2e6c4d43119b1febd59c35b7713931ab1fd"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/master_feature_quality.csv": {
+      "bytes": 53534,
+      "sha256": "10828bc2f904cb678b604672e78257b374be15f7bc7bd018fc6499f70b2bb317"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/master_tract_features.csv": {
+      "bytes": 5216511,
+      "sha256": "cd584b7a188bdafc0b6a25d53bad155b59dcf9fbf33b8bc2b38f277fa1e75916"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/qa_report.csv": {
+      "bytes": 3046,
+      "sha256": "364b998c7bc060dbeaf2f468d9b8bd238ee8fcf8496128d69beae30670352c77"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/refresh_manifest.json": {
+      "bytes": 4589,
+      "sha256": "51851b51242e1943a9e618b7828914d3d1e7bdc9241ad72343a63c8de6647d9b"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/score_audit.json": {
+      "bytes": 41307,
+      "sha256": "1d2aa3a447a8ad761b0601603262cb8d4d523098d3fabb005b61b6ae187db276"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/source_catalog.csv": {
+      "bytes": 6572,
+      "sha256": "dcb56365143ef03d8f55a0dc4c802cbf2c105cfe6192cac423c1849680e5839d"
+    },
+    "data/integrated/releases/20261207T164056Z_e6ffe529/validation_checks.csv": {
+      "bytes": 543,
+      "sha256": "f2980b1e484dfd85c7f77f17eca8d621ec0bc53583f483f04365b2fa5130f6fe"
+    },
+    "data/listings/public_opportunities.csv": {
+      "bytes": 784,
+      "sha256": "6fd86db4a6c2ebaf085cebb09c6f3fc2120cc03fbed4dd769c5bf4ece89ad3bd"
+    },
+    "data/listings/synthetic_properties.csv": {
+      "bytes": 607490,
+      "sha256": "0fcdb341c9ef7282041871c525edf08632906b1e8f63d4707a88e0ec47685b4f"
+    },
+    "data/listings/synthetic_properties.manifest.json": {
+      "bytes": 9085,
+      "sha256": "eebf13ed880d7f09d1418bb8b57ea91a301412fbdd622479e8b37fc86d5ffc0c"
+    },
+    "data/menu/prices/bls_821c35ad3033cab5.json": {
+      "bytes": 11867,
+      "sha256": "821c35ad3033cab5b56d2f808c0e95156219625ba8ddae5f08903e31a7b8dc4f"
+    },
+    "data/menu/prices/bls_benchmarks.json": {
+      "bytes": 5525,
+      "sha256": "7cadb4109acce7638a2f6f0fb6cd106b9bb4060c85d882f1eb7ca99394202c06"
+    },
+    "data/menu/wikibooks/README.md": {
+      "bytes": 2692,
+      "sha256": "48da0645026b6184cdb6d5323a38464628053d4ec01929cbb6b9864db18db58a"
+    },
+    "data/menu/wikibooks/manifest.json": {
+      "bytes": 1009,
+      "sha256": "163d3d3f34dc11dcd108ceaec8bd220bc9718565a78b65af918a70443d2d320a"
+    },
+    "data/menu/wikibooks/recipes_parsed.mini.json": {
+      "bytes": 10008463,
+      "sha256": "67fd704a6d9280742d2f217ad9f9e4f50921b84fcdefdff9bac749a518c4d46b"
+    },
+    "data/osm/NewYork-mbtiles-shortbread/CHECKSUM.txt": {
+      "bytes": 50,
+      "sha256": "278fce284d866c30142361d0d8670994d09b08955b06320da09c831a5a8e22e5"
+    },
+    "data/osm/NewYork-mbtiles-shortbread/NewYork.mbtiles": {
+      "bytes": 86048768,
+      "sha256": "3e516b23cb952e020d83332ea809c138792e737eafbf6539797cd89c3931ef1c"
+    },
+    "data/osm/NewYork-mbtiles-shortbread/README.html": {
+      "bytes": 2004,
+      "sha256": "87cfc16595e5bbd28312b2ffbddb07b680bfd9067153243e8e95b8feac151524"
+    },
+    "data/osm/NewYork-mbtiles-shortbread/README.txt": {
+      "bytes": 1308,
+      "sha256": "9acc610d25d86dd16be1d104f07d666ac6986f1155933caaf1b0827d0e34aa07"
+    },
+    "data/osm/nyc_walk_network.sqlite": {
+      "bytes": 398721024,
+      "sha256": "03d761791a327724558e8ee7b9e3f478131354920bbbe2d51094d12d79bb3774"
+    },
+    "data/output/atharv_final_20261207/baseline_bundle.json": {
+      "bytes": 2087,
+      "sha256": "c0065cbc9c573dbdf2733e487d16e902000bd87a86d5386fb2e321e45bb789ef"
+    },
+    "data/output/customer_access_dashboard/dashboard_access.json": {
+      "bytes": 320,
+      "sha256": "14c4d9e152b40a77c20e114a0ab106338fd946e31be2adc05b210948ffc0e8ed"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tract_screening_points.csv": {
+      "bytes": 212566,
+      "sha256": "3a2a1d0988b8c217fe681334c965652d01d86ba64b6f11a681050f0f99d5c9dd"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/casual_dinner.csv": {
+      "bytes": 642392,
+      "sha256": "ef12fdedc004574df0845bd27282b198ddaaca152968b699256c24a08245f7be"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/current_context_features.csv": {
+      "bytes": 1181024,
+      "sha256": "c57c72e1bd08da844cd7464709d9fb204cbeb61c33528794881ae2a6277a7ea3"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/feature_audit.json": {
+      "bytes": 1126,
+      "sha256": "9fb502a98e37f44117b36ae57bd992bc4c63c097239a07aa13dc4698026dd6b9"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/feature_dictionary.csv": {
+      "bytes": 7766,
+      "sha256": "d99e5cfe9299785cdbdc932f05ff05d6c9488cf8c9cca551a6f5ee6e218809bd"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/manifest.json": {
+      "bytes": 4516,
+      "sha256": "3273861f1058ca5b03d8cdf1c0cd379a7f86d0e202fae4cd141cc0188c750d52"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/neighborhood_cafe.csv": {
+      "bytes": 658078,
+      "sha256": "a4965f5b4b994af6d5ee92402a088078d780d8d0eaae71dc9bf81b1d3e6f7ebc"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/office_lunch.csv": {
+      "bytes": 647933,
+      "sha256": "449ef42d25d0d05d7b176a3a6bf76a4b97c6d8f666e8758066c36d8d1f3942c8"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/premium_dinner.csv": {
+      "bytes": 661842,
+      "sha256": "902375baa009db0deaab9793600f6e4057f4a4153e735bee4bf036ed36be19fa"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/routes.npz": {
+      "bytes": 728683,
+      "sha256": "91a17731dc66fb56a7e8a80ccdda5f65c0558ee3fcf26a44a2765f09d990e7ef"
+    },
+    "data/output/customer_access_dashboard/final_20261207/tracts/validation.json": {
+      "bytes": 5441,
+      "sha256": "5a40f48ce9c4259928814e0cdaca15ab2eeeeb386c0b7d3495918d45f5049381"
+    },
+    "data/output/feature_engineering/final_20261207/casual_dinner.csv": {
+      "bytes": 280870,
+      "sha256": "243c8e7e8a144ad0f3e13944c174cf74284fcb8b9acf8da50836faa47e352d91"
+    },
+    "data/output/feature_engineering/final_20261207/current_context_features.csv": {
+      "bytes": 1181024,
+      "sha256": "c57c72e1bd08da844cd7464709d9fb204cbeb61c33528794881ae2a6277a7ea3"
+    },
+    "data/output/feature_engineering/final_20261207/feature_audit.json": {
+      "bytes": 1126,
+      "sha256": "9fb502a98e37f44117b36ae57bd992bc4c63c097239a07aa13dc4698026dd6b9"
+    },
+    "data/output/feature_engineering/final_20261207/feature_dictionary.csv": {
+      "bytes": 7766,
+      "sha256": "d99e5cfe9299785cdbdc932f05ff05d6c9488cf8c9cca551a6f5ee6e218809bd"
+    },
+    "data/output/feature_engineering/final_20261207/manifest.json": {
+      "bytes": 4475,
+      "sha256": "38659bb95625a77ea0e59f84d649aaf4bdc29643495fd2871c06c75bae8b40e8"
+    },
+    "data/output/feature_engineering/final_20261207/neighborhood_cafe.csv": {
+      "bytes": 287803,
+      "sha256": "ebd4ac663c7a87d7703c0a3f7f5a0311853d955258ca9ca23fd7b5724fdf5d73"
+    },
+    "data/output/feature_engineering/final_20261207/office_lunch.csv": {
+      "bytes": 283399,
+      "sha256": "742c785ff84a004cd781f02679286d3b8606df5603cd28a4606f8e0ead24607a"
+    },
+    "data/output/feature_engineering/final_20261207/premium_dinner.csv": {
+      "bytes": 289585,
+      "sha256": "e39fa9c3e94f2bd87d3ff57f2d49bf0f3838816c07a614a4974e4148c925f3dc"
+    },
+    "data/output/feature_engineering/final_20261207/routes.npz": {
+      "bytes": 346981,
+      "sha256": "b0c578ad0329262c6aa93652a40e86cff8f9ad9eedc9941c86496b512be3bf1a"
+    },
+    "data/output/feature_engineering/final_20261207/validation.json": {
+      "bytes": 5421,
+      "sha256": "94ccb7412a17d0ef88836da68baded44655065fc8edb15f19ccd6751ea1010d8"
+    },
+    "data/output/otis_model/dashboard_model.json": {
+      "bytes": 161,
+      "sha256": "3d4177003abc079243ce53c13034008595413e7dff47517904e53f22019d4fb7"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/README.md": {
+      "bytes": 3638,
+      "sha256": "0277faa2defdd96f36cc89c75a9e4a9a4c36c8a84dd543c6a285c3dd7d8f373e"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/codes/features.py": {
+      "bytes": 9276,
+      "sha256": "b18bd6fb2595008bd79c9e4df7e0f2df42c71145ad95c43aa78faffcda532c71"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/codes/paths.py": {
+      "bytes": 934,
+      "sha256": "132f4729588ea84674879ce08ac8ecfe1e2cd19e567ec711a6696d281056c48a"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/codes/train_survival.py": {
+      "bytes": 10569,
+      "sha256": "2b2aa9497b447cba769bfaeb9761f889f9e532cc8eafa85fa0bf53e634c57bf5"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/compare.py": {
+      "bytes": 3492,
+      "sha256": "dc3a7b65777b618858bee70192f1ae8ad787ada32acf5600c358a83d4128e332"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/data/master_tract_features.csv": {
+      "bytes": 2524394,
+      "sha256": "8601fadf09bd20a33e46ccd77d0cd93a640f96d8ce2fe8d9fba92b223b917db7"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/data/synthetic_properties.csv": {
+      "bytes": 607490,
+      "sha256": "0fcdb341c9ef7282041871c525edf08632906b1e8f63d4707a88e0ec47685b4f"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/outputs/restaurant_lifespans.csv": {
+      "bytes": 10164451,
+      "sha256": "6949042586bc59d31fb22db3e6e7f845a3c8ded32b4a09da57d206997ab82b00"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/rank_listings.py": {
+      "bytes": 3021,
+      "sha256": "3e36a0073ee61a140a1f1ebe328ad1faf5979e49b0fd2208727709cb1de77dac"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/results.csv": {
+      "bytes": 2340,
+      "sha256": "395bbc1d36d523c5a1baee93cf56a19d9504237b888f2b65ffffb8780af5f9c2"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/run_variant.py": {
+      "bytes": 3273,
+      "sha256": "68487cdc86615b7fc0809d8a7a7d0a8340991638efb49135eb06ee072f71595e"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline.log": {
+      "bytes": 1408,
+      "sha256": "7d1813d414a6c02ef62c5aa3d1908f35aaba91678958d264b0f3e6104f322465"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/cv_report.txt": {
+      "bytes": 616,
+      "sha256": "3c5890f16985cd76900d4d4850cd324ba4a3a1232847500f0d41f05a8c4659c1"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/feature_importance.csv": {
+      "bytes": 2077,
+      "sha256": "4991fd8b563b4f69e736dc9ad96b54a45ebc0d3725f29e59b596384c05ecae26"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/listings_ranked.csv": {
+      "bytes": 99160,
+      "sha256": "24f4d8f3d8293baf8935d5b300f956d083948ef8bd753d95041920d1a993abcd"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/model_meta.json": {
+      "bytes": 1742,
+      "sha256": "99448c26a5dd92dff9bf1b4dddd6a0cabdb6afe827ee2c16bf0e9dced20cbd59"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/oof.csv": {
+      "bytes": 1708759,
+      "sha256": "c4c7afc9c86cbb8fea0ec70c60c59dd4c6168ddae72338b15536c7d989710b41"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/survival_model.json": {
+      "bytes": 426521,
+      "sha256": "8abca11100448cb537ca7ee003719f30e639b4b435ea4aefca279c30889f7620"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/baseline/tract_survival_scores.csv": {
+      "bytes": 154115,
+      "sha256": "5150e2e820519f53f59c72740f0496cc8ab31a677567b5352e5ff4e46b5e2875"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k5/cv_report.txt": {
+      "bytes": 496,
+      "sha256": "f7d4daf13e68cb012082e467dd05529438cd0c0bfc92ab6e0cba6f1526c30c97"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k5/feature_importance.csv": {
+      "bytes": 248,
+      "sha256": "ff1742ffc55e141774d320cd8c28c223d6921749cd62a5cb222aa389a24d83e2"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k5/listings_ranked.csv": {
+      "bytes": 99154,
+      "sha256": "3df070d448684782cbd313cab36cdefb93fa37a67b68cb16162c5af2514ec7a1"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k5/model_meta.json": {
+      "bytes": 349,
+      "sha256": "75cb26b3af07f8573e012d2943ca9d7b4d50da64fa0ddece2173bfbffd4dad2b"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k5/oof.csv": {
+      "bytes": 1539411,
+      "sha256": "1163e6b19f9761512b7515c7f3ccba08b19b8647d4ea299256f6c299df9e7455"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k5/survival_model.json": {
+      "bytes": 422313,
+      "sha256": "603440fb13ae046881e0b6ff82564c7d9a8853d86eb5d98e122c40891b7ad4ef"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k8/cv_report.txt": {
+      "bytes": 571,
+      "sha256": "75ffe751fee782087032eda20829b8f147d4f0e2fb49a192facd7ea3e69a2390"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k8/feature_importance.csv": {
+      "bytes": 377,
+      "sha256": "026e925249bb070474907130ed6821ee419eee663f7827f3010c40e763187c67"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k8/listings_ranked.csv": {
+      "bytes": 99149,
+      "sha256": "976da22fd426d8272566a7550d3a86a1b789120757b8e484959bc3b1e711f838"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k8/model_meta.json": {
+      "bytes": 444,
+      "sha256": "a3952ad43541cdbc7eafd7f8b04557d3df71181be69941799b65120b03abd1af"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k8/oof.csv": {
+      "bytes": 1539224,
+      "sha256": "869bd047871483137a24911d3cd4406e5a11e259c1b77dd524bdabab464753bf"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reduced_k8/survival_model.json": {
+      "bytes": 431617,
+      "sha256": "7cf02e25bc0bea7668fa89897730f1c427614efe72cad81b7aa099830fe1a0d8"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed.log": {
+      "bytes": 1408,
+      "sha256": "61e092b95f12e9058355e40b318cfeb75910ac96fe12d85923337fc7d2008842"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed/cv_report.txt": {
+      "bytes": 616,
+      "sha256": "0489b1c6ba5896273eb53003cd860c869168ee469eed57b56daa913777263b08"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed/feature_importance.csv": {
+      "bytes": 2075,
+      "sha256": "58f09507409e28ea5c047bf8a361a8f1a224f2d325d61f584b0156b13555df2b"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed/model_meta.json": {
+      "bytes": 1742,
+      "sha256": "c704f718dd5feb1d33d25f47a97fe75e450db9a67c59e332779288e287fcc55f"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed/oof.csv": {
+      "bytes": 1702971,
+      "sha256": "aabf24271c6d8aba2aef999666ccb8eb4275a2532ff3ebf94768cd35c1b26dda"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed/survival_model.json": {
+      "bytes": 388493,
+      "sha256": "d8d53d59ac9f1a76e5ff45fe37c7f9508782b98eb513b57c1dc1f35ab5702134"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/runs/reweighed/tract_survival_scores.csv": {
+      "bytes": 154111,
+      "sha256": "5c8def5dcd3e6fe6a1e4c18b90641c3cfb9f32b2a3ae3fac51beb1f88c337780"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/select_features.py": {
+      "bytes": 5538,
+      "sha256": "dd615d5c9b2c9f4d5524635d1c25a7e6d3324236eaadf6566fd2e3c880bfc433"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/selection/near_duplicates.csv": {
+      "bytes": 876,
+      "sha256": "0404067a98a9ecbb30257734e8d0047754c2f56db3e86dfe3605e8e3d62a8928"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/selection/permutation_importance.csv": {
+      "bytes": 3408,
+      "sha256": "3e1366d02eabba66d7ebe767fd8203d3622de2ed9e09d76be489e0129f7d44c6"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/selection/topk_results.csv": {
+      "bytes": 1977,
+      "sha256": "76df08776bb5bb78fe3c17c351116deb77170b23a2f860f866e53ee85f34fa1a"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/selection_log.txt": {
+      "bytes": 2478,
+      "sha256": "744941488be4131bb3df7f4297037aaa12caac052b321a9b8e589dc20ed4ac8f"
+    },
+    "data/research_handoffs/atharv_20261207_21b7bb3b/survival_experiments/experiments/balance_2026-11-29/train_reduced.py": {
+      "bytes": 2748,
+      "sha256": "2da9e19f392716c280cd4942bd7f9f2d496a9cf287600374d3fb7ee83c28c7ca"
+    },
+    "data/subway/manifest.json": {
+      "bytes": 1357,
+      "sha256": "f4cd4d72061734c4a1b04e979608a718093f6e8199de536939f1be2a46c615c5"
+    },
+    "data/subway/station_hour_2025-03-03.csv": {
+      "bytes": 5675340,
+      "sha256": "b1e9d399e6185745f8bf430efc849b149a8fb29d0af3853bef7b01ce6f7edf32"
+    },
+    "data/subway/station_hour_2025-06-02.csv": {
+      "bytes": 5864208,
+      "sha256": "948031848b74f8d94220697a7077cb8b1a1f7b81311afcf8440ee8bfea75ccbb"
+    },
+    "data/subway/station_hour_2025-09-08.csv": {
+      "bytes": 5832281,
+      "sha256": "f27403d3b25db89860e14c14c8edf53dc758d563f4cb724993423ffd89997eff"
+    },
+    "data/subway/station_hour_2025-12-01.csv": {
+      "bytes": 5859554,
+      "sha256": "a7413948340bd4393385aaea73a3d0c7abaf3cc543549110a837c7add7da99ee"
+    }
+  }
+}

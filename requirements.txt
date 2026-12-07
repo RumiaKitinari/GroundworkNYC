@@ -1,2 +1,2 @@
-# Primary Groundwork NYC dashboard runtime (Python 3.11).
+# Primary Groundwork NYC dashboard runtime (Python 3.12 recommended).
 -r demo/requirements-production.txt

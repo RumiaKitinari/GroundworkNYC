@@ -28,9 +28,16 @@ def run(verify=False,require_atharv=False):
                           'component_backfill.py','model_assessment.py','research_pipeline.py','survival_inference.py',
                           'atharv_model.py','atharv_features.py']
     implementation_digest=hashlib.sha256(b''.join((ROOT/'demo'/name).read_bytes() for name in implementation_files)).hexdigest()
+    try:
+        if not (ROOT/'.git').exists():
+            raise FileNotFoundError('Source ZIP without Git metadata')
+        commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
+        modified=subprocess.run(['git','diff','--quiet'],cwd=ROOT,stderr=subprocess.DEVNULL,check=False).returncode!=0
+    except (OSError,subprocess.CalledProcessError):
+        commit,modified=None,None  # GitHub source ZIPs have no .git directory.
     report={'checked_at':datetime.now(timezone.utc).isoformat(),
-            'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
-            'working_tree_modified':subprocess.run(['git','diff','--quiet'],cwd=ROOT).returncode!=0,
+            'base_commit':commit,
+            'working_tree_modified':modified,
             'implementation_sha256':implementation_digest,
             'weights':{'survival':.6,'cuisine_gap':.4},'acceptance_tests':test_result,'probes':[]}
     client=module.app.test_client()
