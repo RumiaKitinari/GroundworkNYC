@@ -1,5 +1,6 @@
 from collections import Counter
 from copy import deepcopy
+import json
 
 import pytest
 
@@ -113,7 +114,25 @@ def test_runtime_missing_model_and_routes_do_not_turn_into_predictions():
     assert not policy["cuisine_demand_verified"]
 
 
-def test_api_policy_catalog_and_outside_nyc_site():
+@pytest.fixture
+def site_geography(monkeypatch, tmp_path):
+    import app as module
+
+    geography = tmp_path / "geography/nyc_2020_census_tracts.geojson"
+    geography.parent.mkdir()
+    # A fabricated polygon exercises the real spatial query without local data.
+    geography.write_text(json.dumps({"type": "FeatureCollection", "features": [{
+        "type": "Feature", "properties": {}, "geometry": {
+            "type": "Polygon", "coordinates": [[[-73.91, 40.73], [-73.89, 40.73],
+                [-73.89, 40.75], [-73.91, 40.75], [-73.91, 40.73]]],
+        },
+    }]}))
+    monkeypatch.setattr(module, "integrated_directory", lambda: tmp_path)
+    monkeypatch.setattr(module, "integrated_package", lambda: {})
+    return geography
+
+
+def test_api_policy_catalog_and_outside_nyc_site(site_geography):
     from app import app
     with app.test_client() as client:
         response = client.get("/api/assessment-policy")
@@ -123,6 +142,20 @@ def test_api_policy_catalog_and_outside_nyc_site():
         response = client.post("/api/sites/analyze",json={"latitude":40.745,"longitude":-74.04})
         assert response.status_code==400
         assert response.json["status"]=="outside_supported_geography"
+
+
+@pytest.mark.parametrize("content", [None, "{", "{}"])
+def test_site_api_reports_unavailable_geography_without_guessing(site_geography, content):
+    from app import app
+
+    if content is None:
+        site_geography.unlink()
+    else:
+        site_geography.write_text(content)
+    with app.test_client() as client:
+        response = client.post("/api/sites/analyze", json={"latitude": 40.745, "longitude": -74.04})
+    assert response.status_code == 503
+    assert response.json["status"] == "geography_unavailable"
 
 
 @pytest.mark.parametrize("coverage",[None,float("nan"),float("inf"),True,-1,2])
