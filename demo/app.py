@@ -12,13 +12,15 @@ from copy import deepcopy
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from statistics import mean, median
 from urllib.parse import urlparse
-from flask import Flask, Response, jsonify, render_template, request, send_from_directory, redirect, session, url_for
+from flask import Flask, Response, g, jsonify, request, send_from_directory, redirect, session, url_for
 from itsdangerous import BadData, URLSafeTimedSerializer
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.exceptions import RequestEntityTooLarge
+from werkzeug.middleware.proxy_fix import ProxyFix
+from account_auth import AccountAuth, SESSION_SECONDS, mail_origin, open_accounts, safe_equal, secret_key
 from scoring import CUISINES, Concept, ScreeningModel, MODEL_VERSION, resolve_concept
 from evaluation import evaluation_status, run_evaluation
 from osm_network import WalkingNetwork
@@ -49,15 +51,20 @@ app.config["CUSTOMER_ACCESS_CONFIG"] = str(DEFAULT_ACCESS_CONFIG)
 app.config["ASSESSMENT_MODE"] = os.environ.get("GROUNDWORK_ASSESSMENT_MODE", "research")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-INSTANCE_DIR = PROJECT_ROOT / "instance"
-INSTANCE_DIR.mkdir(exist_ok=True)
+INSTANCE_DIR = Path(os.environ.get("GROUNDWORK_INSTANCE_DIR", PROJECT_ROOT / "instance")).expanduser().resolve()
+INSTANCE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
 INSTANCE_DIR.chmod(0o700)
-SECRET_PATH = INSTANCE_DIR / "flask-secret.key"
-if not SECRET_PATH.exists():
-    SECRET_PATH.write_text(secrets.token_hex(32))
-    SECRET_PATH.chmod(0o600)
-app.secret_key = os.environ.get("GROUNDWORK_SECRET_KEY") or SECRET_PATH.read_text().strip()
-app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+PRODUCTION = os.environ.get("APP_ENV") == "production"
+if PRODUCTION and not mail_origin():
+    raise RuntimeError("Set GROUNDWORK_PUBLIC_ORIGIN to the external HTTPS origin in production.")
+app.secret_key = secret_key(INSTANCE_DIR / "flask-secret.key", PRODUCTION)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=PRODUCTION,
+    PERMANENT_SESSION_LIFETIME=timedelta(seconds=SESSION_SECONDS), SESSION_REFRESH_EACH_REQUEST=False,
+    MAX_CONTENT_LENGTH=1_000_000,
+)
+if os.environ.get("GROUNDWORK_TRUST_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 ACCOUNTS_PATH = INSTANCE_DIR / "accounts.sqlite3"
 
 
@@ -83,11 +90,7 @@ def assessment_template_context():
 
 
 def account_db():
-    connection = sqlite3.connect(ACCOUNTS_PATH)
-    ACCOUNTS_PATH.chmod(0o600)
-    connection.execute("CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL)")
-    connection.execute("CREATE TABLE IF NOT EXISTS account_workspaces (account_id INTEGER PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, FOREIGN KEY(account_id) REFERENCES accounts(id))")
-    return connection
+    return open_accounts(ACCOUNTS_PATH)
 
 
 WORKSPACE_BRIEF_FIELDS = {
@@ -103,7 +106,10 @@ def valid_workspace(payload):
     required = {"active_brief", "briefs", "shortlists", "menus"}
     if not isinstance(payload, dict) or not required <= set(payload) or set(payload) - required - {"plans", "profile"}:
         return False
-    if len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) > 500_000:
+    try:
+        if len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8")) > 500_000:
+            return False
+    except (ValueError, RecursionError):
         return False
 
     def brief_ok(brief):
@@ -160,10 +166,23 @@ def csrf_token():
     return session["csrf_token"]
 
 
-def csrf_valid():
-    saved = session.get("csrf_token", "")
-    submitted = request.form.get("csrf_token", "")
-    return bool(saved and submitted) and secrets.compare_digest(saved, submitted)
+auth = AccountAuth(lambda: account_db(), csrf_token)
+
+
+@app.before_request
+def load_account():
+    if request.endpoint in {"index", "auth_action", "auth_link", "firebase_action", "account_workspace"}:
+        auth.load_session()
+
+
+@app.after_request
+def protect_responses(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    if PRODUCTION:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    if response.mimetype == "text/html":
+        response.headers.setdefault("X-Frame-Options", "DENY")
+    return response
 
 BASELINE_DATA_DIR = PROJECT_ROOT / "data" / "integrated" / "restaurant_bar_location_data_ready"
 CURRENT_DATA_LINK = PROJECT_ROOT / "data" / "integrated" / "current"
@@ -397,6 +416,34 @@ def integrated_directory() -> Path:
     configured = os.environ.get("GROUNDWORK_DATA_DIR")
     directory = Path(configured).expanduser() if configured else CURRENT_DATA_LINK if CURRENT_DATA_LINK.is_dir() else BASELINE_DATA_DIR
     return directory.resolve()
+
+
+@app.get("/healthz")
+def healthz():
+    return {"status": "ok"}
+
+
+@app.get("/readyz")
+def readyz():
+    # Exercise the same release loader as discovery, including its revision cache.
+    # Query application tables so an empty file cannot pass the storage check.
+    try:
+        with closing(account_db()) as db:
+            db.execute("SELECT id FROM accounts LIMIT 1").fetchone()
+            db.execute("SELECT revision FROM account_workspaces LIMIT 1").fetchone()
+        if not integrated_package()["tracts"]:
+            raise ValueError("Empty release")
+    except (sqlite3.Error, OSError, ValueError, KeyError):
+        return {"status": "unavailable"}, 503
+    return {"status": "ready"}
+
+
+@app.cli.command("init-accounts")
+def init_accounts_command():
+    """Apply pending account migrations before starting workers."""
+    with closing(account_db()) as db:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+    print(f"Account schema version {version}")
 
 
 def integrated_package() -> dict:
@@ -1229,7 +1276,7 @@ def data_feeds(package=None) -> list[dict]:
         if fresh_rows:
             feeds.append({"name": "NYCHA Store Leasing Opportunities", "vintage": max(row["checked_at"] for row in fresh_rows),
                           "grain": "Source-Reported Individual Storefronts", "purpose": "Public Lease Offers; Availability Requires Confirmation",
-                          "coverage": f"{len(fresh_rows)} Manually Checked Restaurant-Ready " + ("Opportunity" if len(fresh_rows) == 1 else "Opportunities"),
+                          "coverage": f"{len(fresh_rows)} Source-Listed Retail " + ("Opportunity" if len(fresh_rows) == 1 else "Opportunities"),
                           "url": "https://www.nyc.gov/site/nycha/business/store-leasing-available-properties.page"})
     scenarios = load_published_inventory(SYNTHETIC_PROPERTIES_PATH)
     if scenarios:
@@ -1308,94 +1355,126 @@ def recommendation_for(score: int, confidence: int, risks: list[str]) -> str:
 
 @app.route("/")
 def index():
-    preview = request.args.get("advisor")
-    return render_template("index.html", access=session.get("access"), email=session.get("email"),
-                           csrf=csrf_token(), auth_error=None, auth_mode="login",
-                           advisor_preview=preview if preview in {"live", "sample"} else None)
+    return auth.render()
+
+
+@app.get("/auth/action")
+def firebase_action():
+    action = {"verifyEmail": "verify", "resetPassword": "reset",
+              "verifyAndChangeEmail": "verify", "recoverEmail": "verify"}.get(request.args.get("mode"))
+    return auth.link_page(action, request.args.get("oobCode", ""))
+
+
+@app.get("/auth/<any(verify,reset):action>")
+def auth_link(action):
+    return auth.link_page(action, request.args.get("token", ""))
 
 
 @app.post("/auth/<action>")
 def auth_action(action):
-    if action not in {"login", "signup", "guest", "logout"}:
-        return "Not found", 404
-    if not csrf_valid():
-        return "Invalid CSRF token. Reload the page and try again.", 400
-    if action == "logout":
-        session.clear()
-        return redirect(url_for("index"))
-    if action == "guest":
-        session.clear()
-        session["access"] = "guest"
-        return redirect(url_for("index"))
-    email = request.form.get("email", "").strip().lower()
-    password = request.form.get("password", "")
-    error = None
-    if len(email) > 254 or "@" not in email or email.startswith("@") or email.endswith("@"):
-        error = "Enter a valid email address."
-    elif not 8 <= len(password) <= 128:
-        error = "Password must be 8-128 characters."
-    elif action == "signup" and password != request.form.get("confirmation", ""):
-        error = "Passwords do not match."
-    if not error:
-        with closing(account_db()) as connection, connection:
-            if action == "signup":
-                try:
-                    cursor = connection.execute("INSERT INTO accounts (email, password_hash) VALUES (?, ?)", (email, generate_password_hash(password)))
-                    account_id = cursor.lastrowid
-                except sqlite3.IntegrityError:
-                    error = "An account with this email already exists."
-            else:
-                row = connection.execute("SELECT id, password_hash FROM accounts WHERE email=?", (email,)).fetchone()
-                if not row or not check_password_hash(row[1], password):
-                    error = "Email or password is incorrect."
-                else:
-                    account_id = row[0]
-    if error:
-        return render_template("index.html", access=None, email=None, csrf=csrf_token(), auth_error=error, auth_mode=action), 400
-    session.clear()
-    session["access"] = "account"
-    session["account_id"] = account_id
-    session["email"] = email
-    return redirect(url_for("index"))
+    return auth.action(action)
 
 
+def private_workspace_response(body, status=200):
+    response = jsonify(body)
+    response.headers["Cache-Control"] = "no-store"
+    return response, status
+
+
+def merge_guest_workspace(saved, guest):
+    # Account values take precedence. Keep existing items first when reaching a workspace limit.
+    merged = {
+        "active_brief": saved["active_brief"] or guest["active_brief"],
+        "briefs": list(saved["briefs"]),
+        "shortlists": deepcopy(saved["shortlists"]),
+        "menus": deepcopy(saved["menus"]),
+        "plans": dict(saved.get("plans", {})),
+    }
+    for brief in [*guest["briefs"], *([guest["active_brief"]] if guest["active_brief"] else [])]:
+        if len(merged["briefs"]) < 50 and brief not in merged["briefs"]:
+            merged["briefs"].append(brief)
+    for field, item_limit in (("shortlists", 4), ("menus", 100)):
+        for key, items in guest[field].items():
+            if key not in merged[field] and len(merged[field]) == 100:
+                continue
+            destination = merged[field].setdefault(key, [])
+            item_key = (lambda item: item["id"]) if field == "menus" else (lambda item: item)
+            existing = {item_key(item) for item in destination}
+            for item in items:
+                identity = item_key(item)
+                if len(destination) < item_limit and identity not in existing:
+                    destination.append(item)
+                    existing.add(identity)
+    for key, plan in guest.get("plans", {}).items():
+        if len(merged["plans"]) < 50:
+            merged["plans"].setdefault(key, plan)
+    if not merged["plans"] and "plans" not in saved and "plans" not in guest:
+        del merged["plans"]
+    if "profile" in saved or "profile" in guest:
+        merged["profile"] = {**guest.get("profile", {}), **saved.get("profile", {})}
+    return merged
+
+
+@app.route("/api/workspace/transfer", methods=["POST", "DELETE"])
 @app.route("/api/workspace", methods=["GET", "PUT"])
 def account_workspace():
-    if session.get("access") != "account" or not session.get("account_id"):
-        return jsonify({"error": "Log in to save your workspace."}), 401
-    account_id = session["account_id"]
-    if request.method == "PUT":
-        token = request.headers.get("X-CSRF-Token", "")
-        if not token or not secrets.compare_digest(token, session.get("csrf_token", "")):
-            return jsonify({"error": "Invalid CSRF token."}), 403
-        if request.content_length is not None and request.content_length > 550_000:
-            return jsonify({"error": "Workspace is too large."}), 413
-        body = request.get_json(silent=True)
-        if not isinstance(body, dict) or not valid_workspace(body.get("workspace")):
-            return jsonify({"error": "Invalid workspace data."}), 400
-        expected_revision = body.get("revision")
-        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
-            return jsonify({"error": "Invalid workspace revision."}), 400
-        with closing(account_db()) as connection, connection:
-            # Lock before checking the revision so concurrent tabs cannot both overwrite it.
-            connection.execute("BEGIN IMMEDIATE")
-            current = connection.execute("SELECT revision FROM account_workspaces WHERE account_id=?", (account_id,)).fetchone()
-            revision = current[0] if current else 0
-            if revision != expected_revision:
-                return jsonify({"error": "Workspace changed in another session.", "revision": revision}), 409
-            payload = json.dumps(body["workspace"], ensure_ascii=False, separators=(",", ":"))
-            connection.execute(
-                "INSERT INTO account_workspaces(account_id, payload, revision) VALUES (?, ?, ?) "
-                "ON CONFLICT(account_id) DO UPDATE SET payload=excluded.payload, revision=excluded.revision",
-                (account_id, payload, revision + 1),
-            )
-        response = jsonify({"revision": revision + 1})
-    else:
+    account = g.get("account")
+    if not account:
+        return private_workspace_response({"error": "Log in to save your workspace."}, 401)
+    account_id = account["id"]
+    if request.method == "GET":
         with closing(account_db()) as connection:
             row = connection.execute("SELECT payload, revision FROM account_workspaces WHERE account_id=?", (account_id,)).fetchone()
-        response = jsonify({"workspace": json.loads(row[0]) if row else None, "revision": row[1] if row else 0})
-    response.headers["Cache-Control"] = "no-store"
-    return response
+        return private_workspace_response({"workspace": json.loads(row["payload"]) if row else None, "revision": row["revision"] if row else 0})
+
+    if not safe_equal(session.get("csrf_token", ""), request.headers.get("X-CSRF-Token", "")):
+        return private_workspace_response({"error": "Invalid CSRF token."}, 403)
+    transfer = request.method in {"POST", "DELETE"}
+    if request.method != "DELETE":
+        if request.content_length is not None and request.content_length > 550_000:
+            return private_workspace_response({"error": "Workspace is too large."}, 413)
+        try:
+            body = request.get_json(silent=True)
+            valid = isinstance(body, dict) and valid_workspace(body.get("workspace"))
+        except (RecursionError, ValueError):
+            valid = False
+        if not valid:
+            return private_workspace_response({"error": "Invalid workspace data."}, 400)
+        expected_revision = body.get("revision")
+        if not isinstance(expected_revision, int) or isinstance(expected_revision, bool) or expected_revision < 0:
+            return private_workspace_response({"error": "Invalid workspace revision."}, 400)
+        workspace = body["workspace"]
+
+    with closing(account_db()) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if not auth.session_is_current(connection, account_id):
+            return private_workspace_response({"error": "Log in again to continue."}, 401)
+        if request.method == "DELETE":
+            if not auth.consume_transfer(connection, account_id):
+                return private_workspace_response({"error": "Guest transfer is unavailable for this session."}, 403)
+            return private_workspace_response({"dismissed": True})
+        current = connection.execute("SELECT payload, revision FROM account_workspaces WHERE account_id=?", (account_id,)).fetchone()
+        revision = current["revision"] if current else 0
+        if revision != expected_revision:
+            return private_workspace_response({"error": "Workspace changed in another session.", "revision": revision}, 409)
+        if transfer:
+            if not auth.consume_transfer(connection, account_id):
+                return private_workspace_response({"error": "Guest transfer is unavailable for this session."}, 403)
+            saved = json.loads(current["payload"]) if current else {"active_brief": None, "briefs": [], "shortlists": {}, "menus": {}}
+            workspace = merge_guest_workspace(saved, workspace)
+            if not valid_workspace(workspace):
+                connection.rollback()
+                return private_workspace_response({"error": "The combined workspace is too large."}, 413)
+        payload = json.dumps(workspace, ensure_ascii=False, separators=(",", ":"))
+        connection.execute(
+            "INSERT INTO account_workspaces(account_id, payload, revision) VALUES (?, ?, ?) "
+            "ON CONFLICT(account_id) DO UPDATE SET payload=excluded.payload, revision=excluded.revision",
+            (account_id, payload, revision + 1),
+        )
+    result = {"revision": revision + 1}
+    if transfer:
+        result["workspace"] = workspace
+    return private_workspace_response(result)
 
 
 PROFILE_RESIDENT_FIELDS = ("population_2024", "population_under_18_2024", "population_65_plus_2024",
@@ -2017,7 +2096,7 @@ def _dashboard(args, *, advisor_snapshot=False, detail_geoid=None):
                 "source_url": rent_data["source_url"], "retrieved_at": rent_data.get("retrieved_at"),
                 "tracts_with_reported_median": rent_data.get("tracts_with_reported_median", 0),
                 "by_geoid": {row["id"]: rent_by_geoid[row["id"]]
-                             for row in locations + saved_locations if row["id"] in rent_by_geoid},
+                             for row in locations + saved_locations + property_locations if row["id"] in rent_by_geoid},
             },
             "meta": {
                 "project": "Groundwork NYC",
@@ -2051,13 +2130,121 @@ def dashboard_location_details(geoid):
     return _dashboard(request.args, detail_geoid=geoid)
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+CHAT_DAYPARTS = {"all_day": "all day", "morning": "morning", "lunch": "lunch", "evening": "evening"}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 @app.get("/site-advisor-preview")
 def site_advisor_preview():
     return redirect(url_for("index", advisor="sample"))
 
 
+ADVISOR_BODY_LIMIT = 10_000
+ADVISOR_JSON_DEPTH = 4
+
+
+def advisor_wording_enabled():
+    mode = os.environ.get("GROUNDWORK_ADVISOR_OLLAMA")
+    if mode is not None:
+        return mode == "1"
+    if os.environ.get("APP_ENV") == "production" or request.is_secure:
+        return False
+    loopback = {"127.0.0.1", "::1"}
+    if request.remote_addr not in loopback or any(header in request.headers for header in
+            ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto")):
+        return False
+    try:
+        host_url = request.host_url
+        origin = request.headers.get("Origin")
+        return (urlparse(host_url).hostname in loopback | {"localhost"}
+                and (origin is None or origin == host_url.rstrip("/")))
+    except ValueError:
+        return False
+
+
+@app.context_processor
+def advisor_template_context():
+    return {"advisor_wording": advisor_wording_enabled()}
+
+
+def advisor_json(view):
+    @wraps(view)
+    def parse_payload():
+        if not request.is_json:
+            return jsonify({"error": "Send a JSON request."}), 415
+        if len(request.query_string) > ADVISOR_BODY_LIMIT:
+            return jsonify({"error": "The Advisor search parameters are too large."}), 414
+        if request.content_length is not None and request.content_length > ADVISOR_BODY_LIMIT:
+            return jsonify({"error": "The Advisor request is too large."}), 413
+        try:
+            body = request.stream.read(ADVISOR_BODY_LIMIT + 1)
+        except RequestEntityTooLarge:
+            return jsonify({"error": "The Advisor request is too large."}), 413
+        if len(body) > ADVISOR_BODY_LIMIT:
+            return jsonify({"error": "The Advisor request is too large."}), 413
+        try:
+            payload = app.json.loads(body)
+        except (ValueError, RecursionError):
+            return jsonify({"error": "Send a valid JSON object for the Advisor."}), 400
+        if not isinstance(payload, dict):
+            return jsonify({"error": "Send a valid JSON object for the Advisor."}), 400
+        pending = [(payload, 1)]
+        while pending:
+            value, depth = pending.pop()
+            if isinstance(value, (dict, list)):
+                if depth > ADVISOR_JSON_DEPTH:
+                    return jsonify({"error": "The Advisor request is nested too deeply."}), 400
+                entries = value.values() if isinstance(value, dict) else value
+                pending.extend((entry, depth + 1) for entry in entries)
+        if payload.get("wording") is True and not advisor_wording_enabled():
+            return jsonify({"error": "Local AI wording is disabled for this Advisor session."}), 403
+        return view(payload)
+    return parse_payload
+
+
 def _advisor_brief_response(evidence, payload):
-    wording = isinstance(payload, dict) and payload.get("wording") is True
+    wording = payload.get("wording") is True
     if wording and payload.get("evidence_version") != evidence_version(evidence):
         return jsonify({"error": "The evidence changed. Generate a new brief before polishing."}), 409
     return jsonify(site_brief(evidence, wording=wording))
@@ -2065,19 +2252,16 @@ def _advisor_brief_response(evidence, payload):
 
 @app.post("/api/site-brief/sample")
 @app.post("/api/site-brief/sample/scenario")
-def site_brief_sample_api():
-    if not request.is_json:
-        return jsonify({"error": "Send a JSON request."}), 415
+@advisor_json
+def site_brief_sample_api(payload):
     comparison = request.path.endswith("/scenario")
-    changes = request.get_json(silent=True)
-    if comparison and (not isinstance(changes, dict) or set(changes) != {"average_check"}
-                       or changes["average_check"] not in (18, 65)):
+    if comparison and (set(payload) != {"average_check"} or payload["average_check"] not in (18, 65)):
         return jsonify({"error": "Choose the saved $18 or $65 sample."}), 400
     path = PROJECT_ROOT / "demo/examples/site_advisor_sample.csv"
     try:
         base = published_sample(path, 35)
         if comparison:
-            variant = published_sample(path, changes["average_check"])
+            variant = published_sample(path, payload["average_check"])
             result = compare_rankings(base, variant)
             result["scope"] = "Published synthetic scenario replay; no new scores were calculated."
             result["inputs"] = [row["meta"]["concept"] for row in (base, variant)]
@@ -2086,13 +2270,12 @@ def site_brief_sample_api():
         return jsonify({"error": "Published sample results are unavailable."}), 503
     evidence = build_evidence(base)
     evidence["scope"] = "Published synthetic property sample"
-    return _advisor_brief_response(evidence, changes)
+    return _advisor_brief_response(evidence, payload)
 
 
 @app.post("/api/site-brief")
-def site_brief_api():
-    if not request.is_json:
-        return jsonify({"error": "Send a JSON request."}), 415
+@advisor_json
+def site_brief_api(payload):
     try:
         response = app.make_response(dashboard())
     except FileNotFoundError:
@@ -2104,15 +2287,14 @@ def site_brief_api():
     evidence = build_evidence(result, saved_ids)
     if not evidence["sites"]:
         return jsonify({"error": "No locations have sufficient evidence for a brief."}), 422
-    return _advisor_brief_response(evidence, request.get_json(silent=True))
+    return _advisor_brief_response(evidence, payload)
 
 
 @app.post("/api/site-brief/scenario")
-def site_brief_scenario_api():
-    if not request.is_json:
-        return jsonify({"error": "Send a JSON request."}), 415
+@advisor_json
+def site_brief_scenario_api(payload):
     try:
-        variant = scenario_arguments(request.args, request.get_json(silent=True))
+        variant = scenario_arguments(request.args, payload)
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     results = []
@@ -2215,12 +2397,11 @@ def decision_lab_brief(result):
 
 
 @app.post("/api/site-brief/decision-lab")
-def site_decision_lab_api():
-    if not request.is_json:
-        return jsonify({"error": "Send a JSON request."}), 415
+@advisor_json
+def site_decision_lab_api(payload):
     try:
         inputs = dashboard_inputs(request.args)
-        scenarios = scenario_grid(inputs.concept.average_check, inputs.concept.daypart, request.get_json(silent=True))
+        scenarios = scenario_grid(inputs.concept.average_check, inputs.concept.daypart, payload)
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
 
@@ -2269,10 +2450,8 @@ def site_decision_lab_api():
 
 
 @app.post("/api/site-brief/decision-lab/dossier")
-def site_decision_dossier_api():
-    if not request.is_json:
-        return jsonify({"error": "Send a JSON request."}), 415
-    payload = request.get_json(silent=True)
+@advisor_json
+def site_decision_dossier_api(payload):
     if not isinstance(payload, dict) or set(payload) != {"id", "snapshot_id"}:
         return jsonify({"error": "Choose a tract from the current Decision Lab."}), 400
     geoid, token = payload["id"], payload["snapshot_id"]
@@ -2454,12 +2633,8 @@ def chat_followup(previous, plan, topic, card_ids, by_id, *, same_scope):
 
 
 @app.post("/api/site-brief/chat")
-def site_advisor_chat_api():
-    if not request.is_json:
-        return jsonify({"error": "Send a JSON request."}), 415
-    if request.content_length is not None and request.content_length > 10_000:
-        return jsonify({"error": "That question is too long. Use up to 500 characters."}), 413
-    payload = request.get_json(silent=True)
+@advisor_json
+def site_advisor_chat_api(payload):
     if not isinstance(payload, dict) or "message" not in payload or payload.keys() - {"message", "context", "selected_id"}:
         return jsonify({"error": "Send a question for the Advisor."}), 400
     message, context, selected = payload["message"], payload.get("context"), payload.get("selected_id")
@@ -2584,7 +2759,7 @@ def site_advisor_chat_api():
                     answer = (f"{area['scored_count']} of {area['matched_count']} matched tracts in {area['label']} have a score. "
                               f"{example}{answer}")
         if intent in {"recommend", "what_if"} and cards:
-            if any(row.get("has_estimated_components") for row in focus):
+            if any(by_id.get(card['id'], {}).get('has_estimated_components') for card in cards):
                 answer += " Some shown 60/40 scores use labeled neighborhood, borough or city component estimates. Review the reference counts and verify local evidence."
             if inputs.concept.cuisine != "any" and any(
                     row.get("assessment_policy", {}).get("cuisine_mode") != "cuisine_supply_supported" for row in focus):
@@ -2642,11 +2817,14 @@ def model_readiness_api():
     from model_reliability import VERSION
     from werkzeug.datastructures import MultiDict
     package = integrated_package()
-    _, model = model_state(app.config["SURVIVAL_CONFIG"])
+    engine, model = model_state(app.config["SURVIVAL_CONFIG"])
     probe, probe_status, _ = rank_locations(dashboard_inputs(MultiDict({"assessment_mode": "research"})), package)
     return jsonify({"policy_version": VERSION, "default_assessment_mode": app.config["ASSESSMENT_MODE"],
                     "ranking_weights": {"survival": .6, "cuisine_gap": .4},
                     "model_status": model.get("status"), "model_version": model.get("model_version"),
+                    "model_source_type": model.get("source_type"),
+                    "selected_candidate": model.get("candidate"),
+                    "native_feature_count": len(getattr(engine, "columns", [])),
                     "operational_score_available": bool(probe) and probe_status.get("ranking_mode") == "survival_cuisine_gap",
                     "scorable_tracts": len(probe),
                     "estimated_component_tracts": sum(row.get("has_estimated_components", False) for row in probe),
@@ -2657,7 +2835,9 @@ def model_readiness_api():
                     "data_quality_issues": package.get("data_quality_issues", {}),
                     "restaurant_identity_issues": package["screening_model"].inventory_issues,
                     "case_policy": evidence_catalog()["cases"],
-                    "external_model_handoff": "Atharv code, notes and artifact validation remain required before adopting a replacement model."})
+                    "external_model_handoff": "Atharv's supplied native artifact is connected with checked source hashes and reference assumptions."
+                        if model.get("source_type") == "atharv_archive_proxy_aft" else
+                        "Atharv native code and artifact verification are required before adopting that implementation."})
 
 
 @app.get("/api/models/survival")
@@ -2837,4 +3017,4 @@ def evaluate_model():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, port=5001)
+    app.run(host="127.0.0.1", port=5001)

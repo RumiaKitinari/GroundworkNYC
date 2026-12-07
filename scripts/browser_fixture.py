@@ -34,6 +34,7 @@ if __name__ == '__main__':
             write_csv(data/filename, [])
         (data/'screening.json').write_text('{}')
         os.environ['GROUNDWORK_DATA_DIR'] = str(data)
+        os.environ['GROUNDWORK_INSTANCE_DIR'] = str(data/'instance')
         os.environ['GROUNDWORK_SURVIVAL_CONFIG'] = str(data/'screening.json')
         import app as module
         module.app.config['ASSESSMENT_MODE'] = 'screening'

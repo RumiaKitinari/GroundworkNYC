@@ -67,7 +67,7 @@ test('sample-to-live module initialization runs once', () => {
     initializeBusinessWorkspace() { calls.push(['business']); },
   });
   const start = source.indexOf('function initializeDashboardModules(');
-  const end = source.indexOf('if (advisorPreview !== "sample")', start);
+  const end = source.indexOf('\n}', start) + 2;
   vm.runInContext('let dashboardModulesInitialized=false;' + source.slice(start, end), context);
   vm.runInContext('initializeDashboardModules({showBrief:false}); initializeDashboardModules({showBrief:false});', context);
   assert.deepEqual(calls, [['workspace', false], ['planning'], ['menu'], ['library'], ['business']]);

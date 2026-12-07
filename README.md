@@ -1,77 +1,45 @@
 # Groundwork NYC
 
-## About Groundwork NYC
+Groundwork NYC helps restaurant operators decide where to look for a space and what it would take to operate there. Start with a concept, cuisine and budget, compare New York City neighborhoods, then carry a shortlist into menu pricing and cash planning.
 
-Groundwork helps prospective restaurant operators explore New York City locations, compare neighborhood conditions, research spaces, and develop a restaurant business plan.
+![Groundwork location search for an Italian bistro, with a map of spaces and the selected area's score](docs/screenshots/explore.webp)
 
-## Features
+## Explore and plan
 
-- Create and edit restaurant concepts, cuisine preferences, budgets, and dining formats.
-- Search NYC locations and explore ranked location recommendations.
-- Explore interactive maps and neighborhood heatmaps.
-- Review neighborhood demographics, workforce, and market comparisons.
-- Investigate transit and customer access.
-- Explore nearby restaurants and cuisine competition.
-- Research commercial-property records, sourced leads, and space scenarios.
-- Compare locations and maintain saved shortlists.
-- Plan menus, recipes, pricing, and ingredient costs.
-- Model financial scenarios, cash requirements, and break-even outcomes.
-- Build business plans and generate reports with PDF and CSV exports.
-- Use local accounts and saved workspaces, or explore an explicitly labeled guest sample.
+- **Location search** ranks areas and property scenarios against the restaurant brief. Switch between streets, aerial imagery and 3D buildings, or use heatmaps to examine a single scoring metric.
+- **Market Profile, Customer Access and Competition** explain the evidence behind a recommendation, including resident and worker characteristics, walking access and nearby restaurants. Save locations for side-by-side comparison.
+- **Properties and planning** connect spaces to menu costs, guest spend, break-even volume and monthly cash balances. Save operating scenarios and export a location brief or planning tables.
+- **Site Advisor and Decision Lab** answer neighborhood questions, compare scenarios and show how assumptions affect the results. The [Advisor guide](demo/SITE_ADVISOR.md) explains the published sample and live-data modes.
 
-Location scores are screening indicators; synthetic property scenarios are not real listings.
+![Market Profile for a Tribeca tract showing its location score, comparison range and strongest factors](docs/screenshots/market.webp)
 
-## Local Model Connection
+## Run locally
 
-This checkout preserves the four-predictor XGBoost archive-disappearance proxy and original price-independent H3 cuisine gap, combined 60/40. Property budgets remain separate filters. The approximately 0.545 concordance is not validation against verified restaurant lifespans. See [model release notes](demo/model_assets/archive_proxy_v1/README.md) and [saved research results](reports/2026-11-02-model-results/README.md).
+Use Python 3.11. From the repository root:
 
-For the fixed 60/40 model, reference-based missing-data estimates, case coverage and Friday release checks, see [model base cases](docs/MODEL_BASE_CASES_2026-12-02.md).
-
-## Getting Started
-
-Use Python 3.11 and install the team data package. Set `GROUNDWORK_DATA_DIR` to its integrated release directory, or place it at `data/integrated/current`. See [local setup](demo/OTIS_LOCAL_SETUP.md) for package requirements.
-
-```bash
+```sh
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -r demo/requirements-research.txt -r codes/requirements-access.txt
+.venv/bin/python -m pip install -r demo/requirements-production.txt
 .venv/bin/python -m flask --app demo/app.py run --host 127.0.0.1 --port 5001 --no-reload
 ```
 
-Open http://127.0.0.1:5001. Analytical features require the team data package.
+Open [Groundwork on localhost](http://localhost:5001). For a first look without the team dataset, open the [published Site Advisor sample](http://localhost:5001/?advisor=sample) and continue as a guest.
 
-## Tech Stack
+For the full dashboard, place the integrated release at `data/integrated/current` or set `GROUNDWORK_DATA_DIR` to its directory before starting Flask. The Streets map also uses the local NYC tile package. Aerial imagery and 3D styles require network access. See the [data setup guide](demo/OTIS_LOCAL_SETUP.md) for the expected files.
 
-- Frontend: HTML, CSS, vanilla JavaScript
-- Maps: MapLibre GL
-- Charts: Chart.js
-- Backend: Python + Flask
-- Scoring: Two-stage archive-disappearance proxy and cuisine gap; contextual screening indices
-- Accounts and saved workspaces: SQLite
-- Data: Integrated NYC dataset
+Create a restaurant brief to populate Explore. Guest work stays in the browser. Sign in to save concepts and plans to an account, or import guest work when prompted.
 
-## Project Progress
+## Architecture
 
-- [x] ~~Build interactive NYC maps and heatmaps~~
-- [x] ~~Implement restaurant concept onboarding and editing~~
-- [x] ~~Separate sample exploration from saved restaurant briefs~~
-- [x] ~~Add location recommendations and comparisons~~
-- [x] ~~Connect neighborhood demographics and workforce analysis~~
-- [x] ~~Add transit and customer-access exploration~~
-- [x] ~~Implement restaurant search and cuisine filtering~~
-- [x] ~~Distinguish property scenarios, sourced leads, and research records~~
-- [x] ~~Add saved shortlists and local workspaces~~
-- [x] ~~Implement menu costing and pricing planning~~
-- [x] ~~Add financial scenarios and break-even charts~~
-- [x] ~~Connect business plans and report exports~~
-- [x] ~~Implement responsive layouts and light/dark themes~~
+| Component | Responsibility |
+| --- | --- |
+| Flask and SQLite | Serve the dashboard and analysis endpoints, validate account sessions and store versioned workspaces. |
+| MapLibre GL JS and Chart.js | Render the interactive map, market comparisons and planning charts. |
+| Firebase Authentication | Handles email verification, recovery and Google sign-in. Flask checks Firebase identity and verification status before opening a workspace. Ownership follows the Firebase UID. |
+| Optional spatial backend | FastAPI, PostGIS and Redis support spatial queries and cached tiles. See the [backend guide](backend/README.md). |
 
-- [ ] Reconcile and validate the latest team dataset
-- [ ] Confirm release manifests and compatible customer-access bundles
-- [ ] Integrate a validated survival model when available
-- [ ] Validate and calibrate experimental research before production use
-- [ ] Improve verified commercial-property coverage
-- [ ] Verify sourced availability, terms, and rent benchmark coverage
-- [ ] Implement real email verification and password recovery
-- [ ] Prepare production deployment and security
-- [ ] Establish production backups and monitoring
-- [ ] Complete final end-to-end verification and release preparation
+Google sign-in requires the Google provider to be enabled in the configured Firebase project. Users with a password account can link Google from Workspace Settings. The [release guide](demo/RELEASE.md) covers HTTPS deployment, persistent storage and backups.
+
+## Interpreting the results
+
+Scores are relative screening measures. They help narrow a search but do not predict sales or establish a restaurant’s likelihood of success. Property records include sourced leads and synthetic scenarios. Confirm availability, permitted use, pricing and lease terms independently. Financial projections depend on the operator’s inputs. See the [property data guide](demo/PROPERTY_DATA.md) for provenance and coverage.

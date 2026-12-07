@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def screening_provenance(root=ROOT):
     files = ["demo/app.py", "demo/scoring.py", "demo/evidence_policy.py", "demo/hex_demand.py",
              "demo/model_reliability.py", "demo/component_backfill.py", "demo/research_pipeline.py",
-             "demo/survival_inference.py"]
+             "demo/survival_inference.py", "demo/atharv_model.py", "demo/atharv_features.py"]
     return {"screening_code_sha256": sha256(b"".join(
         name.encode() + b"\0" + (root / name).read_bytes() for name in files
     )).hexdigest()}

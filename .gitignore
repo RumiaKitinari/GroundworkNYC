@@ -39,3 +39,7 @@ team_exports/
 .pytest_cache/
 .ruff_cache/
 backend/.venv/
+
+# Local development snapshots and private QA fixtures
+/checkpoints/
+/data/samples/walkability-smoke.jsonl

@@ -111,7 +111,8 @@ def _site_evidence(row, dashboard, catalog, profile):
     survival_model = dashboard.get("survival_model") or {}
     estimate = _numeric(survival.get("probability"))
     coverage = _numeric(survival.get("feature_coverage"))
-    archived = survival.get("source_type") == "atharv_tract_export"
+    archived = (survival.get("source_type") in {"atharv_tract_export", "atharv_archive_proxy_aft"}
+                or survival.get("target") == "archive_persistence_proxy")
     fact("survival", "Reference-area archive-proxy estimate" if survival.get("is_imputed") else "Archive reobservation estimate" if archived else "Experimental three-year survival estimate",
          round(estimate * 100, 1) if survival.get("status") == "available" and estimate is not None and 0 <= estimate <= 1 else None,
          "%", "Historical archive appearance and disappearance under a reference opening year." if archived

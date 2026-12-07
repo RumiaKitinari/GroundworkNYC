@@ -13,18 +13,20 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'demo'))
 
 
-def run(verify=False):
+def run(verify=False,require_atharv=False):
     test_result=None
     if verify:
         command=[sys.executable,'-m','pytest','-q','demo/test_model_base_cases.py',
                  'demo/test_evidence_policy.py','demo/test_scoring.py',
-                 'demo/test_packaged_research_pipeline.py','demo/test_research_pipeline.py','--disable-warnings']
+                 'demo/test_packaged_research_pipeline.py','demo/test_research_pipeline.py',
+                 'demo/test_atharv_model.py','--disable-warnings']
         result=subprocess.run(command,cwd=ROOT,capture_output=True,text=True)
         test_result={'passed':result.returncode==0,'summary':result.stdout.strip().splitlines()[-1] if result.stdout.strip() else result.stderr[-500:]}
     import app as module
     from werkzeug.datastructures import MultiDict
     implementation_files=['app.py','scoring.py','evidence_policy.py','model_reliability.py',
-                          'component_backfill.py','model_assessment.py','research_pipeline.py','survival_inference.py']
+                          'component_backfill.py','model_assessment.py','research_pipeline.py','survival_inference.py',
+                          'atharv_model.py','atharv_features.py']
     implementation_digest=hashlib.sha256(b''.join((ROOT/'demo'/name).read_bytes() for name in implementation_files)).hexdigest()
     report={'checked_at':datetime.now(timezone.utc).isoformat(),
             'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
@@ -34,6 +36,9 @@ def run(verify=False):
     client=module.app.test_client()
     readiness=client.get('/api/models/readiness')
     report['runtime']=readiness.get_json()
+    report['atharv_implementation_required']=require_atharv
+    report['required_implementation_present']=(not require_atharv or
+        report['runtime'].get('model_source_type')=='atharv_archive_proxy_aft')
     if readiness.status_code!=200:
         report['gate']='failed';return report
     package=module.integrated_package()
@@ -63,7 +68,8 @@ def run(verify=False):
     with tempfile.TemporaryDirectory() as temporary:
         with patch.dict(module.app.config,SURVIVAL_CONFIG=str(Path(temporary)/'absent.json')):
             probe('missing_artifact_never_changes_the_60_40_rule',{'borough':'Queens','cuisine':'korean'},{503})
-    report['gate']='passed' if (report['runtime'].get('operational_score_available')
+    report['gate']='passed' if (report['required_implementation_present']
+                         and report['runtime'].get('operational_score_available')
                          and all(probe['passed'] for probe in report['probes'])
                          and (not verify or test_result['passed'])) else 'failed'
     report['validated_business_survival_model']=False
@@ -74,9 +80,10 @@ def run(verify=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--verify',action='store_true',help='Run the acceptance suite before runtime probes')
+    parser.add_argument('--require-atharv',action='store_true',help='Fail unless the actual supplied Atharv native implementation is connected')
     parser.add_argument('--output',type=Path,help='Write aggregate results to this file')
     args=parser.parse_args()
-    report=run(args.verify)
+    report=run(args.verify,args.require_atharv)
     text=json.dumps(report,indent=2,allow_nan=False)+'\n'
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(text)

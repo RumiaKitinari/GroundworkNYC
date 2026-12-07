@@ -1,12 +1,11 @@
 """Parse bounded site-advisor questions into explicit, read-only operations."""
 
+import re
 from collections import defaultdict
 from functools import lru_cache
-import re
 from unicodedata import combining, normalize
 
-from scoring import CUISINES, CUISINE_ALIASES
-
+from scoring import CUISINE_ALIASES, CUISINES
 
 _TOKEN = re.compile(r"[a-z0-9]+(?:\.[0-9]+)?")
 _SCENARIO_COMMANDS = {

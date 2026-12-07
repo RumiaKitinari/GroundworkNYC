@@ -3,6 +3,28 @@ let scenarioComparisonChart = null;
 let scenarioComparisonRevision = 0;
 let reportPrintDetails = [];
 
+const chartDollars = new Intl.NumberFormat("en-US", {
+  style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1,
+});
+
+function financialChartOptions(xTitle, yTitle) {
+  const theme = getComputedStyle(document.documentElement);
+  const color = theme.getPropertyValue("--muted").trim();
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: {intersect: false, mode: "index"},
+    plugins: {
+      legend: {position: "bottom", align: "start", labels: {color, usePointStyle: true, boxWidth: 8, padding: 14}},
+      tooltip: {callbacks: {label: item => item.dataset.label + ": " + money(item.parsed.y)}},
+    },
+    scales: {
+      x: {title: {display: true, text: xTitle, color}, ticks: {color, maxTicksLimit: 7, maxRotation: 0}, grid: {display: false}},
+      y: {title: {display: Boolean(yTitle), text: yTitle, color}, ticks: {color, maxTicksLimit: 6, callback: value => chartDollars.format(value)},
+          grid: {color: theme.getPropertyValue("--line").trim()}, border: {display: false}},
+    },
+  };
+}
+
 function reconcileWorkspace(base, remote, local) {
   // Three-way comparison preserves remote-only edits and intentional local deletions.
   const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
@@ -33,6 +55,7 @@ function savePlan(plan) {
     workspaceStatus("Workspace Limit Reached: Export Or Remove An Older Plan.");
     return false;
   }
+  if (JSON.stringify(plans[planKey()]) === JSON.stringify(plan)) return true;
   plans[planKey()] = plan;
   try { localStorage.setItem(key, JSON.stringify(plans)); queueWorkspaceSync(); return true; }
   catch { workspaceStatus("Storage Unavailable: Export Your Work Before Leaving."); return false; }
@@ -191,9 +214,9 @@ window.addEventListener("beforeprint", () => {
 });
 window.addEventListener("afterprint", () => reportPrintDetails.forEach(([element,open]) => element.open = open));
 
-  const settings = document.querySelector('[data-panel="settings"]');
+  const businessWorkspace = document.querySelector(".business-workspace");
   const profile = storedObject(`groundwork-profile:${accountOwner || "guest"}`) || {};
-  settings.insertAdjacentHTML("beforeend", `<section class="planning-section"><h3>Business Profile</h3><form id="businessProfileForm" class="planning-toolbar"><label>Your Name<input name="display_name" maxlength="100" value="${escapeHtml(profile.display_name || "")}" autocomplete="name" /></label><label>Company<input name="company" maxlength="100" value="${escapeHtml(profile.company || "")}" autocomplete="organization" /></label><button class="quiet-action" type="submit">Save Profile</button></form><p id="profileStatus" role="status">${accountOwner ? "Private Account Workspace" : "Guest Workspace · This Device Only"}</p></section>`);
+  businessWorkspace.insertAdjacentHTML("beforeend", `<section class="planning-section"><h3>Business profile</h3><form id="businessProfileForm" class="planning-toolbar"><label>Your name<input name="display_name" maxlength="100" value="${escapeHtml(profile.display_name || "")}" autocomplete="name" /></label><label>Company<input name="company" maxlength="100" value="${escapeHtml(profile.company || "")}" autocomplete="organization" /></label><button class="quiet-action" type="submit">Save business profile</button></form><p id="profileStatus" role="status"></p></section>`);
   document.querySelector("#businessProfileForm").addEventListener("submit", event=> {
     event.preventDefault(); localStorage.setItem(`groundwork-profile:${accountOwner || "guest"}`, JSON.stringify(Object.fromEntries(new FormData(event.target)))); queueWorkspaceSync();
     document.querySelector("#profileStatus").textContent = accountOwner ? "Profile Updated" : "Profile Saved On This Device";

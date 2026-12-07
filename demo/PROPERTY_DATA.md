@@ -2,12 +2,7 @@
 
 The integrated Storefront Registry has addresses and vacancy filings, but it is
 not an active listing feed. The dashboard labels those rows as research records.
-The separate `data/listings/public_opportunities.csv` holds one manually checked
-NYCHA restaurant-ready space from its [public leasing page](https://www.nyc.gov/site/nycha/business/store-leasing-available-properties.page),
-with the latest check date recorded in that CSV. Its asking rent and size are
-source-reported; call NYCHA to confirm availability, use restrictions, and lease terms. This is not
-citywide listing coverage. No photo is displayed because none was licensed.
-NYCHA does not approve new bar uses, so the lead is excluded for bar searches.
+The optional local `data/listings/public_opportunities.csv` contains source-listed retail spaces. The December 1, 2026 check matched Whitman Houses Store 20 at 327 Myrtle Avenue to an exact NYC Planning address point inside 2020 tract 36047018501. NYCHA lists 924 square feet at $4,466 monthly. Restaurant use, build-out, and availability require direct confirmation. The dashboard excludes NYCHA leads for bar searches and expires source checks after 90 days. [NYCHA leasing](https://www.nyc.gov/site/nycha/business/store-leasing-available-properties.page) · [NYC Planning address lookup](https://geosearch.planninglabs.nyc/v2/search?text=327%20Myrtle%20Avenue%20Brooklyn%20NY)
 
 The dashboard also reads `data/listings/synthetic_properties.csv` as a clearly
 separate **synthetic demonstration** inventory. Its 900 modeled leases and 100
@@ -77,7 +72,7 @@ The importer is intentionally not a scraper. There is no partner inventory in
 this folder until a rights-cleared provider file is supplied.
 
 The separate NYC DOF storefront rent statistics provide a reported occupied-rent
-median by tract (latest published reporting year: 2024). They cannot establish
+median by tract (local snapshot checked December 1, 2026, reporting year 2025, 1,346 tract medians). They cannot establish
 that a space is available or what its landlord currently asks. Refresh them with
 `python demo/download_sources.py --source storefront_rent_stats`; unchanged
 publisher versions are skipped. The backend reads the latest valid local snapshot.

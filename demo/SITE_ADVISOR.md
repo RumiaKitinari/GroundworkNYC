@@ -2,7 +2,7 @@
 
 Open **Advisor** or go to `/?advisor=live`. Ask a question such as “Where should I look for a $35 Italian dinner spot in Queens?” Follow up with “What if I charge $45?” or “Why the first one?” The Advisor keeps the conversation’s scope and uses the dashboard’s ranking, evidence, and operating calculator. It asks for clarification when a tract name or constraint is ambiguous. The chat uses no model or hosted service.
 
-The Advisor ships on the `ai-site-advisor` branch. The published sample runs from the files in the checkout. Live chat and rankings also need the integrated release described in the [local setup guide](OTIS_LOCAL_SETUP.md).
+The published sample runs from the files in the checkout. Live chat and rankings also need the integrated release described in the [local setup guide](OTIS_LOCAL_SETUP.md).
 
 Ask “Where should I look in Astoria?” or “Compare Astoria and Long Island City.” The comparison shows how many tracts matched the neighborhood names in the screening dataset and summarizes only those that earned scores. The leading tract cards open property and evidence details. The chat remembers the shortlist after you ask about one tract, and a follow-up scenario stays within the named areas until you pick a new scope.
 
@@ -22,7 +22,7 @@ Open **Research tools** for the Decision Lab, site brief, and two-scenario compa
 
 The backend fixes the facts, what goes into the short brief, and their order. For optional wording, it gives `qwen2.5:3b-instruct` on loopback Ollama two equivalent wordings per location. The model returns only a few choice IDs, and the server renders the approved sentences. It cannot add numbers or claims, interpret scenarios, change filters, rank locations, or make forecasts. The evidence drawer shows the underlying measures and their basis, including unavailable fields. Synthetic property scenarios are distinct from sourced leads; an area rent benchmark is not an asking rent.
 
-No API key, hosted inference, new Python package or fine-tuning is required. To use the optional wording polish, start Ollama with `qwen2.5:3b-instruct` installed. The original evidence brief remains visible if Ollama is unavailable, times out, or returns invalid output. The advisor also uses the template when another model is already loaded in Ollama. The advisor requests a 2,048-token context and a short 30-second keep-alive.
+No API key, hosted inference, new Python package or fine-tuning is required. To use the optional wording polish, start Ollama with `qwen2.5:3b-instruct` installed. It is available by default for direct loopback requests in development. Set `GROUNDWORK_ADVISOR_OLLAMA=0` to disable it locally. Production deployments (`APP_ENV=production`) require an explicit `GROUNDWORK_ADVISOR_OLLAMA=1` in the Flask process environment. The original evidence brief remains visible if Ollama is unavailable, times out, or returns invalid output. The advisor also uses the template when another model is already loaded in Ollama. The advisor requests a 2,048-token context and a short 30-second keep-alive.
 
 ## Measured on Apple M4, 16 GB
 
@@ -61,4 +61,29 @@ Next evaluation: run price and trading-period comparisons with a qualifying inte
 
 ## Try the tab without installing data
 
-In the existing dashboard, open **Site Advisor** and switch **Data source** to **Published sample**. To jump straight to that state, open `/?advisor=sample` (or the redirect at `/site-advisor-preview`). The app keeps the standard dashboard navigation and uses the published Italian screening sample only for this tab. Generate a brief or replay the saved $18 or $65 scenario against the $35 baseline. Properties are synthetic, and the preview never recomputes rankings. The normal tab uses the current integrated release and supports live spend and trading-period changes.
+In the existing dashboard, open **Site Advisor** and switch **Data source** to **Published sample**. After signing in or continuing as a guest, open `/?advisor=sample` (or the redirect at `/site-advisor-preview`). The app keeps the standard dashboard navigation and uses the published Italian screening sample only for this tab. Generate a brief or replay the saved $18 or $65 scenario against the $35 baseline. Properties are synthetic, and the preview never recomputes rankings. The normal tab uses the current integrated release and supports live spend and trading-period changes.
+
+## Local verification
+
+```bash
+node --test backend/tests/frontend_advisor_state.test.cjs
+PYTHONPATH=demo python -m pytest -q demo/test_advisor_chat.py demo/test_site_advisor.py demo/test_decision_lab.py demo/test_entry.py demo/test_dashboard_summaries.py
+```
+
+Open `/?advisor=sample`, generate a brief, and compare either published
+scenario. With a qualifying integrated release, open `/?advisor=live`, ask
+for a shortlist, then ask “What if I charge $50 per guest for dinner?”
+Apply the preview and undo it to restore the original conversation scope.
+
+For the browser check, make `playwright-core` available to Node and set
+`CHROME_BIN` to your installed Chrome executable. With the local app running:
+
+```bash
+CHROME_BIN="/path/to/chrome" node demo/check_advisor_browser.cjs
+CHROME_BIN="/path/to/chrome" ADVISOR_SCREENSHOTS=/tmp/advisor-checks node demo/check_advisor_browser.cjs --live
+```
+
+The check runs desktop and mobile in light and dark mode.
+`GROUNDWORK_BROWSER_URL` overrides the default `http://127.0.0.1:5001`.
+The `--live` check needs a release that produces Queens recommendations for
+an Italian dinner concept.

@@ -82,9 +82,7 @@ The active pointer is
 - The same master release, `codes/customer_access_config.json`, and
   `data/osm/nyc_walk_network.sqlite` referenced by the manifests.
 
-Pointers and manifests contain absolute source paths. On another machine,
-regenerate/publish the bundles against that machine's paths rather than assuming
-a copied pointer is portable. Changing the master requires new bundles; the
+Legacy pointers and manifests contain absolute source paths. When those paths are missing, the loader resolves their data-relative paths inside the installed data tree. It verifies pinned source and route checksums before scoring. Changing the master requires new bundles; the
 loader validates source hashes. Keep these generated files outside Git.
 
 The index is a concept-specific percentile of walking-accessible, distance-decayed

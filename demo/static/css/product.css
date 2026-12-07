@@ -6,8 +6,6 @@
   --space-5: 24px; --space-6: 32px; --radius-card: 12px;
 }
 
-.app-frame #metricRibbon {grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
-
 :root[data-theme="dark"] {
   --void: #0e171f; --bg: #111d27; --panel: #172630; --panel-2: #1d303d;
   --line: #314654; --line-bright: #547082; --text: #dae5ed; --bright: #f7fafc;
@@ -21,7 +19,7 @@
   --blue: #1768ab; --cyan: #147665; --green: #147665; --amber: #926019; --violet: #7751a8;
 }
 
-/* Product navigation: five destinations, one contextual level. */
+/* Product navigation and contextual sections. */
 .app-frame .destination-nav{display:flex;gap:6px;border-bottom:1px solid var(--line);padding:0 0 10px;min-width:0}
 
 .app-frame .destination-nav button{border:0;border-radius:8px;background:transparent;color:var(--muted);padding:11px 20px;font-size:14px;font-weight:650;white-space:nowrap}
@@ -64,10 +62,12 @@
 .app-frame .workspace{gap:20px}
 .app-frame .workspace:not(.is-discover) .top-actions .search{display:none}
 .app-frame .workspace.is-discover .top-actions .location-select{display:none}
+.app-frame .workspace.is-settings .top-actions{display:none}
 
 @media(max-width:760px) {
-.app-frame .destination-nav{gap:2px;justify-content:space-between}
-.app-frame .destination-nav button{padding:10px 9px;font-size:12px}
+.app-frame .destination-nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+.app-frame .destination-nav button{min-height:40px;padding:8px 0;font-size:12px}
+.app-frame .destination-nav .tab-count{display:none}
 
 .app-frame .location-context{align-items:start}
 .app-frame .location-context > div{flex-wrap:wrap;gap:8px}
@@ -219,14 +219,8 @@
 .app-frame .map-module .module-head{border-radius:12px 12px 0 0;flex-wrap:wrap;gap:10px}
 .app-frame .map-module .module-head h2{font-size:15px}
 .app-frame .map-stage{min-height:450px;max-height:560px;border-radius:0 0 12px 12px;overflow:hidden}
-.app-frame .module-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.app-frame .module-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .app-frame .module-tabs select{max-width:185px;height:34px;font-size:11px;padding:0 8px}
-.app-frame .map-options{position:relative;display:block;font-size:11px;color:var(--muted);align-self:center}
-.app-frame .map-options[hidden]{display:none}
-.app-frame .map-options summary{cursor:pointer;padding:8px}
-.app-frame .map-options[open]{padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);z-index:3}
-.app-frame .map-options select{display:block;margin-top:8px}
-.app-frame .map-options .restaurant-toggle{margin-top:8px}
 
 .app-frame .heatmap-guide{grid-row:2;font-size:11px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--muted)}
 .app-frame .heatmap-guide[hidden]{display:none}
@@ -308,7 +302,6 @@
 .app-frame .metric-value{font-size:17px}
 .app-frame .metric-sub{font-size:9px;line-height:1.4}
 .app-frame .module-tabs select{max-width:155px}
-.app-frame .map-options summary{padding:6px 0}
 }
 
 
@@ -336,7 +329,6 @@
 .app-frame .economics-chart-grid{grid-template-columns:1fr 1fr;gap:24px}
 .app-frame .economics-optimum strong{font-size:18px}
 .app-frame .economics-inputs{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;border-bottom:0;padding:20px 0}
-.app-frame .economics-inputs label span{font-size:11px}
 .app-frame .advanced-economics-inputs{grid-column:1/-1;font-size:12px;color:var(--muted);padding-top:12px;border-top:1px solid var(--line)}
 .app-frame .advanced-economics-inputs summary{cursor:pointer}
 .app-frame .economics-input-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding-top:18px}
@@ -349,7 +341,11 @@
 .app-frame .business-input-details{padding:18px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
 .app-frame .business-input-details > summary{font-size:13px;cursor:pointer;font-weight:550}
 .app-frame .business-plan-inputs{padding-top:18px;gap:18px}
-.app-frame .business-plan-inputs label{font-size:11px}
+.app-frame .business-plan-inputs label,
+.app-frame .economics-inputs label span{font-size:13px;line-height:1.45}
+.app-frame .business-metrics strong,.app-frame .menu-kpi strong{font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.app-frame .business-checklist label{min-height:40px;cursor:pointer}
+.app-frame .business-chart-grid section{padding-top:16px;border-top:1px solid var(--line)}
 .app-frame .business-metrics strong{font-size:21px}
 .app-frame .business-workspace{padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 
@@ -430,13 +426,13 @@
 
 .app-frame .menu-kpis {padding:16px 0;gap:24px}
 .app-frame .menu-kpi strong {font-size:23px}
-.app-frame .menu-kpi span {font-size:11px}
+.app-frame .menu-kpi span {font-size:12px;line-height:1.45}
 
 .app-frame .menu-workspace {gap:24px;margin-top:24px}
 .app-frame .menu-discovery,.app-frame .menu-selection {border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:20px}
 
-.app-frame .menu-section-head h3 {font-size:15px}
-.app-frame .menu-suggestion {box-shadow:none;border:1px solid var(--line);border-radius:8px}
+.app-frame .menu-section-head h3 {font-size:17px;letter-spacing:-.02em}
+.app-frame .menu-idea:focus-within {background:var(--panel-2)}
 .app-frame .menu-composition-summary {font-size:12px;color:var(--muted);padding:14px 0;border-block:1px solid var(--line)}
 
 .app-frame .menu-composition-summary > summary {cursor:pointer}
@@ -513,8 +509,6 @@
 .app-frame .top-actions .location-select {flex:1;max-width:none;width:auto;min-width:0}
 .app-frame .settings-shortcut {font-size:11px;padding:7px 9px}
 
-.app-frame .destination-nav button {padding:9px 8px;font-size:12px}
-.app-frame .destination-nav .tab-count {font-size:10px;padding:1px 4px;min-width:0}
 .app-frame .location-context {margin:0;padding-bottom:10px}
 .app-frame .location-context strong {font-size:12px}
 .app-frame .context-caption {display:none}
@@ -522,7 +516,6 @@
 .app-frame .intel-module {display:block}
 .app-frame .module-tabs {gap:7px}
 .app-frame .module-tabs select {max-width:none;flex:1 1 120px}
-.app-frame .module-tabs .map-options {width:100%}
 .app-frame .map-module .module-head {gap:8px}
 .app-frame .map-module .module-head > div:first-child {width:100%}
 
@@ -581,8 +574,9 @@
 .app-frame .map-module .module-tabs {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%;gap:8px;align-items:center}
 .app-frame .module-tabs #mapInventorySelect {grid-column:1;grid-row:1;width:100%}
 .app-frame .module-tabs #mapBasemapSelect {grid-column:2;grid-row:1;width:100%}
-.app-frame .module-tabs #heatmapMetricSelect {grid-column:1/-1;grid-row:2;width:100%}
-.app-frame .module-tabs .map-options {grid-column:1/-1;grid-row:3}
+.app-frame .module-tabs #heatmapMetricSelect {grid-column:1;grid-row:2;width:100%}
+.app-frame .module-tabs #mapLayerSelect {grid-column:2;grid-row:2;width:100%}
+.app-frame .module-tabs:has(#mapLayerSelect[hidden]) #heatmapMetricSelect {grid-column:1/-1}
 .app-frame .module-tabs:has(#mapInventorySelect[hidden]) #mapBasemapSelect {grid-column:1/-1}
 .app-frame .shortlist-empty {flex-direction:column;align-items:start;gap:6px}
 .app-frame .property-record-filter {width:100%;justify-content:space-between}
@@ -594,10 +588,8 @@
   .app-frame .score-comparison,.app-frame .report-recommendation {break-inside:avoid}
 }
 /* Leave room for the saved-count badge on the smallest supported viewport. */
-@media(max-width:380px) {
-  .app-frame .destination-nav {gap:0}
-  .app-frame .destination-nav button {padding:9px 5px}
-  .app-frame .destination-nav .tab-count {margin-left:2px;padding:1px 2px}
+@media(max-width:350px) {
+  .app-frame .destination-nav {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 
 /* Shared analytical reading rhythm. */
@@ -652,6 +644,101 @@
 .app-frame #competitionBack {margin-bottom:16px}
 .app-frame .competition-area-cards {margin:16px 0}
 
+.app-frame .storefront-result-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.app-frame .storefront-result-tools .storefront-count { margin-block: 8px; }
+.app-frame .intelligence-card:has(.team-explorer-details[open]) :is(#demographicsDetailMount, #transitDetailMount) { grid-column: 1 / -1; }
+.app-frame .rw-profile .rw-heading label, .app-frame .competition-heading label {
+  max-width: 100%;
+}
+.app-frame .competition-heading label select, .app-frame .rw-heading label select {
+  width: min(330px, 100%);
+}
+.app-frame .property-card-actions :is(button, a) { min-height: 40px; }
+.app-frame .property-card-actions a { display: inline-flex; align-items: center; }
+
+.app-frame .property-specs span {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--text);
+  font-weight: 550;
+}
+.app-frame .access-summary .market-measure strong small { display: inline; margin-inline-start: 3px; }
+
+.app-frame #compareBoard { border: 0; border-radius: 0; }
+.app-frame #compareBoard .comparison-scroll { isolation: isolate; }
+.app-frame #compareBoard .comparison-scroll:focus-visible { outline: 2px solid var(--blue); }
+.app-frame #compareBoard .comparison-table { min-width: calc(145px + var(--location-count) * 148px); }
+.app-frame #compareBoard .comparison-table th:first-child {
+  width: 145px;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+.app-frame #compareBoard .comparison-table thead th:first-child { background: var(--panel-2); }
+.app-frame #compareBoard .comparison-table :is(th, td) { overflow-wrap: anywhere; }
+.app-frame #compareBoard .comparison-summary { padding-bottom: 0; line-height: 1.5; }
+.app-frame .access-heading h3 { text-wrap: balance; }
+.app-frame .access-controls { margin-bottom: 24px; }
+.app-frame .competition-area-card h4 { margin-top: 4px; color: var(--bright); }
+.app-frame .competition-area-card > span { font-size: 12px; color: var(--muted); }
+.app-frame .competition-area-card > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+.app-frame .competition-area-card > div strong { font-size: 27px; }
+.app-frame .property-title h3 { text-wrap: pretty; }
+@media (max-width: 760px) {
+  .app-frame #compareBoard .comparison-table { min-width: calc(90px + var(--location-count) * 112px); }
+  .app-frame #compareBoard .comparison-table th:first-child { width: 90px; }
+  .app-frame #compareBoard .comparison-table :is(th, td) { padding: 10px 7px; font-size: 12px; }
+  .app-frame #compareBoard .comparison-place { display: block; max-width: 100%; }
+  .app-frame #compareBoard .comparison-remove { float: none; min-width: 32px; min-height: 32px; }
+}
+
+/* Explore recommendation ledger. */
+@media screen {
+  .app-frame [data-panel="discover"] .recommendation-controls {gap: 9px; margin: 0}
+  .app-frame [data-panel="discover"] .recommendation-controls label {
+    width: auto; font-size: 12px; color: var(--muted);
+  }
+  .app-frame [data-panel="discover"] .recommendation-controls select {width: auto; min-width: 84px}
+  .app-frame [data-panel="discover"] .ranking-explanation {padding: 12px 16px}
+  .app-frame #rankingTable {border: 0; border-top: 1px solid var(--line); border-radius: 0}
+  .app-frame #rankingTable .table-row {font-variant-numeric: tabular-nums}
+  .app-frame #rankingTable .table-row:not(.header) {min-height: 62px}
+  .app-frame #rankingTable .table-row:last-child {border-bottom: 0}
+  .app-frame #rankingTable .place-name {font-size: 13px}
+  .app-frame #rankingTable .place-name small {display: block; margin-top: 3px; font-size: 11px}
+}
+@media screen and (max-width: 760px) {
+  .app-frame #rankingTable {max-height: min(78vh, 680px)}
+  .app-frame #rankingTable .table-row.header {display: none}
+  .app-frame #rankingTable .table-row:not(.header) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    min-width: 0;
+    gap: 9px 12px;
+    padding: 14px;
+  }
+  .app-frame #rankingTable .table-row:not(.header) > * {padding: 0}
+  .app-frame #rankingTable .table-row:not(.header) > :first-child {
+    grid-row: 1; grid-column: 1; align-self: start;
+    width: 24px; padding-top: 1px; color: var(--muted); font-size: 12px;
+  }
+  .app-frame #rankingTable .place-name {
+    grid-row: 1; grid-column: 1/-1; margin-left: 29px; font-size: 14px;
+  }
+  .app-frame #rankingTable .table-row [data-column]::before {
+    content: attr(data-column);
+    display: block; margin-bottom: 3px; color: var(--muted); font-size: 11px; font-weight: 450;
+  }
+  .app-frame #rankingTable .rank-price {grid-column: span 2}
+  .app-frame #rankingTable .save-row {justify-self: start; min-height: 32px}
+}
+
+/* Preserved local menu and operating tools. */
 .library-mode {display:flex;margin:12px 0}
 .operating-detail-section {border-top:1px solid var(--line);padding-top:20px;margin-top:24px}
 .operating-detail-section h4 {font-size:16px;margin:16px 0 12px}

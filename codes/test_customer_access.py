@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from customer_access import AccessConcept, access_features, load_config, route_matrix, score_cached_run
-from engineer_customer_access import build
+from engineer_customer_access import build, routing_geometry_matches
 from model_feature_catalog import current_context_features
 
 
@@ -31,6 +31,15 @@ def fixtures():
 
 
 class AccessTests(unittest.TestCase):
+    def test_route_reuse_checks_coordinates_and_order_but_allows_new_demand(self):
+        original = pd.DataFrame({'geoid': ['a', 'b'], 'centroid_latitude': [40.7, 40.8],
+                                 'centroid_longitude': [-73.9, -74.0], 'population': [10, 20]})
+        columns = ('geoid', 'centroid_latitude', 'centroid_longitude')
+        changed = original.copy();changed['population'] *= 2
+        self.assertTrue(routing_geometry_matches(changed, original, columns))
+        changed.loc[0, 'centroid_latitude'] += .000001
+        self.assertFalse(routing_geometry_matches(changed, original, columns))
+        self.assertFalse(routing_geometry_matches(original.iloc[::-1], original, columns))
     def setUp(self):
         self.origins, self.candidates, self.distances = fixtures()
         self.config = load_config()

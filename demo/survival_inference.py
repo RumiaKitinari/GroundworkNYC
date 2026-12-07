@@ -125,6 +125,12 @@ def model_state(config_path=DEFAULT_CONFIG, prediction_date=None):
     try:
         path = Path(config_path)
         payload = read_json_object(path) if path.exists() else {}
+        if payload.get("atharv_bundle"):
+            from atharv_model import state
+            engine, status = state(payload["atharv_bundle"])
+            if options(config_path)["cuisine_scores"].resolve() != engine.paths["cuisine_scores"].resolve():
+                raise ValueError("Cuisine surface does not match the checked Atharv bundle")
+            return engine, status
         if payload.get("research_bundle"):
             from research_pipeline import state
             engine, status = state(payload["research_bundle"], prediction_date)
@@ -220,7 +226,7 @@ def attach_model(locations, tracts, cuisine, config_path=DEFAULT_CONFIG, *, pred
             if key not in prediction_cache:
                 prediction_cache[key] = engine.predict(tracts)
             predictions = prediction_cache[key]
-        if status.get("source_type") == "audited_archive_proxy_aft":
+        if status.get("source_type") in {"audited_archive_proxy_aft", "atharv_archive_proxy_aft"}:
             if reference_tracts is not None and any(str(row['geoid']) not in predictions for row in locations):
                 key = (engine, tuple(row['geoid'] for row in reference_tracts))
                 if prediction_cache is not None:

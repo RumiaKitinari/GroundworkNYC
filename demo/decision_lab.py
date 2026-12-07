@@ -4,7 +4,6 @@ from collections import Counter
 from itertools import combinations, product
 from math import isfinite
 
-
 _DAYPARTS = ("all_day", "morning", "lunch", "evening")
 _TOP = 3
 _RANKING_LABELS = {"opportunity": "Dashboard location score", "inverse_walkability": "Customer access"}

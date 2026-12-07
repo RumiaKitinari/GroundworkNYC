@@ -12,3 +12,20 @@ test('an intentional Other choice restores its named concept and custom field',(
 test('sample exploration never writes an active or saved brief',()=>{const ctx=vm.createContext({sampleMode:true,state:{conceptName:''}});vm.runInContext(dashboard.slice(dashboard.indexOf('function persistBrief()'),dashboard.indexOf('function syncSavedLocations()')),ctx);assert.doesNotThrow(()=>vm.runInContext('persistBrief()',ctx));});
 
 test('custom names that match a catalog option still restore the user’s Other choice',()=>{const {get}=fields(true,{ideaChoice:'other',conceptName:'Bistro',profile:'coffee',cuisine:'italian',description:''});assert.equal(get('idea').value,'Other');assert.equal(get('#briefCustomIdea').value,'Bistro');});
+
+test('legacy device menus migrate only into the guest workspace', () => {
+  const source = dashboard.slice(dashboard.indexOf('function syncSavedMenu()'), dashboard.indexOf('function persistMenu('));
+  const dish = {id: 'tea', name: 'Tea', section: 'Drinks'};
+  for (const accountOwner of [null, 'isolated-account']) {
+    const storage = new Map([['groundwork-menu-v1:["bistro","italian","restaurant","none",35]', JSON.stringify([dish])]]);
+    const context = vm.createContext({
+      menuKey: () => 'current-key', conceptName: () => 'Bistro', normalizeConceptText: name => name.toLowerCase(),
+      state: {priceMode: 'tier', priceTier: '$$', cuisine: 'italian', profile: 'restaurant', dietary: 'none'},
+      accountOwner, PRICE_DEFAULTS: {'$$': 35}, menuSections: ['Drinks'], menuSavedKey: '', savedMenu: [],
+      localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
+    });
+    vm.runInContext(source + ';syncSavedMenu()', context);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.savedMenu)), accountOwner ? [] : [dish]);
+    assert.equal(storage.has('current-key'), !accountOwner);
+  }
+});

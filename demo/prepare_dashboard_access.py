@@ -13,7 +13,7 @@ import pandas as pd
 from engineer_customer_access import build
 
 
-def prepare(property_run, output):
+def prepare(property_run, output, *, reuse_tract_run=None):
     property_run, output = Path(property_run).resolve(), Path(output).resolve()
     if output.exists():
         raise FileExistsError("Choose a new dashboard-access run directory")
@@ -28,7 +28,7 @@ def prepare(property_run, output):
     points = output / "tract_screening_points.csv"
     candidates.to_csv(points, index=False)
     result = build(source["master"]["path"], points, source["network"]["path"], output / "tracts",
-                   config_path=source["config"]["path"])
+                   config_path=source["config"]["path"], reuse=reuse_tract_run)
     if not result["checks_passed"]:
         raise ValueError("Dashboard-access validation failed; active configuration unchanged")
     config = {"schema": "dashboard-customer-access-v1", "tract_run": str(output / "tracts"),
@@ -45,5 +45,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--property-run", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--reuse-tract-run", type=Path)
     args = parser.parse_args()
-    print(json.dumps(prepare(args.property_run, args.output), indent=2))
+    print(json.dumps(prepare(args.property_run, args.output, reuse_tract_run=args.reuse_tract_run), indent=2))

@@ -5,3 +5,4 @@ h3==4.4.2
 shapely==2.1.2
 pyproj>=3.7,<4
 pyshp>=2.3,<4
+certifi>=2024.7.4

@@ -174,6 +174,7 @@ function selectView(view) {
   renderConceptChrome();
   renderPanels();
   if (view === "advisor") syncAdvisorChatScope();
+  if (view !== "advisor" && advisorPreview === "sample") initializeDashboardModules({showBrief: false});
   if (view === "menu") loadMenuSuggestions();
   if (view === "access") renderCustomerAccess();
   if (view === "finance") prepareEconomicsLab();
@@ -292,12 +293,11 @@ const state = {
 const PRICE_DEFAULTS = {"$": 18, "$$": 35, "$$$": 65, "$$$$": 110};
 let availableConceptImages = {};
 let workspaceReady = false;
+let workspaceInitialization;
 let workspaceRevision = 0;
 let workspaceSyncing = false;
 let workspaceSyncTimer = null;
 let workspaceEditVersion = 0;
-let pendingImportMarker = "";
-let pendingGuestVersion = "";
 let workspaceBaseline = null;
 
 function briefIdentity(brief) {
@@ -360,8 +360,11 @@ function applyWorkspace(workspace) {
   if (workspace.active_brief) localStorage.setItem(BRIEF_STORAGE_KEY, JSON.stringify(workspace.active_brief));
   else localStorage.removeItem(BRIEF_STORAGE_KEY);
   localStorage.setItem(BRIEFS_STORAGE_KEY, JSON.stringify(workspace.briefs || []));
-  for (const [key, value] of Object.entries(workspace.shortlists || {})) localStorage.setItem(key, JSON.stringify(value));
-  for (const [key, value] of Object.entries(workspace.menus || {})) localStorage.setItem(key, JSON.stringify(value));
+  for (const [prefix, entries] of [["groundwork-shortlist:", workspace.shortlists], ["groundwork-menu-v2:", workspace.menus]]) {
+    for (const [key, value] of Object.entries(entries || {})) {
+      if (ownerOfStorageKey(key, prefix)?.[0] === accountOwner) localStorage.setItem(key, JSON.stringify(value));
+    }
+  }
   localStorage.setItem(`groundwork-plans:${accountOwner || "guest"}`, JSON.stringify(workspace.plans || {}));
   localStorage.setItem(`groundwork-profile:${accountOwner || "guest"}`, JSON.stringify(workspace.profile || {}));
   const profileForm = document.querySelector("#businessProfileForm");
@@ -419,11 +422,13 @@ function guestWorkspace() {
   }
   const active = storedObject("groundwork-active-brief-v1");
   const briefs = storedObject("groundwork-saved-briefs-v1:guest");
+  const profile = storedObject("groundwork-profile:guest") || {};
   return {
     active_brief: active && typeof active.conceptName === "string" ? active : null,
     briefs: Array.isArray(briefs) ? briefs : active ? [active] : [],
     shortlists,
     menus,
+    profile: Object.fromEntries(Object.entries(profile).filter(([, value]) => typeof value === "string" && value.trim())),
     plans: Object.fromEntries(Object.entries(storedObject("groundwork-plans:guest") || {}).map(([key, value]) => {
       const parts = ownerOfStorageKey(key, "groundwork-menu-v2:");
       return [parts ? `groundwork-menu-v2:${JSON.stringify([accountOwner, ...parts.slice(1)])}` : key, value];
@@ -474,6 +479,10 @@ async function syncWorkspace() {
         headers: {"Content-Type": "application/json", "X-CSRF-Token": window.GROUNDWORK_CSRF},
         body: JSON.stringify({revision: workspaceRevision, workspace: payload}),
       });
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
       if (response.status === 409 && attempt === 0) {
         const current = await fetch("/api/workspace", {cache: "no-store"});
         if (!current.ok) throw new Error("Unable to reconcile workspace.");
@@ -488,11 +497,8 @@ async function syncWorkspace() {
       workspaceBaseline = structuredClone(payload);
       if (version === workspaceEditVersion) {
         localStorage.removeItem(`groundwork-workspace-dirty:${accountOwner}`);
-        if (pendingImportMarker) localStorage.setItem(pendingImportMarker, pendingGuestVersion);
-        pendingImportMarker = "";
-        pendingGuestVersion = "";
       }
-      workspaceStatus("Saved to account");
+      workspaceStatus(version === workspaceEditVersion ? "Saved to account" : "Saving…");
       return;
     }
     throw new Error("Workspace changed in another session.");
@@ -511,27 +517,20 @@ async function initializeWorkspace({showBrief = true} = {}) {
   if (accountOwner) {
     try {
       const response = await fetch("/api/workspace", {cache: "no-store"});
+      if (response.status === 401) {
+        window.location.replace("/");
+        return;
+      }
       if (!response.ok) throw new Error("Workspace unavailable.");
       const remote = await response.json();
       workspaceRevision = remote.revision;
       const local = workspaceSnapshot();
       const blank = {active_brief: null, briefs: [], shortlists: {}, menus: {}};
       workspaceBaseline = structuredClone(remote.workspace || blank);
-      let workspace = localStorage.getItem(`groundwork-workspace-dirty:${accountOwner}`)
-        ? mergeWorkspaces(remote.workspace || blank, local) : remote.workspace || local;
-      const importMarker = `groundwork-guest-imported:${accountOwner}`;
-      const guestVersion = localStorage.getItem("groundwork-guest-workspace-revision") || "0";
-      if (localStorage.getItem(importMarker) !== guestVersion) {
-        const guest = guestWorkspace();
-        if (guest.active_brief || guest.briefs.length || Object.keys(guest.shortlists).length || Object.keys(guest.menus).length) {
-          workspace = mergeWorkspaces(guest, workspace);
-          pendingImportMarker = importMarker;
-          pendingGuestVersion = guestVersion;
-        } else localStorage.setItem(importMarker, guestVersion);
-      }
-      applyWorkspace(workspace);
+      const hasLocalChanges = localStorage.getItem(`groundwork-workspace-dirty:${accountOwner}`);
+      applyWorkspace(hasLocalChanges ? mergeWorkspaces(remote.workspace || blank, local) : remote.workspace || local);
       workspaceReady = true;
-      if (pendingImportMarker || localStorage.getItem(`groundwork-workspace-dirty:${accountOwner}`)) queueWorkspaceSync();
+      if (hasLocalChanges) queueWorkspaceSync();
       else workspaceStatus("Saved to account");
     } catch {
       workspaceStatus("Account sync unavailable; working on this device");
@@ -539,12 +538,16 @@ async function initializeWorkspace({showBrief = true} = {}) {
   } else workspaceStatus("Saved on this device");
   const hasSavedBrief = restoreBrief();
   entryHasSavedBrief = hasSavedBrief;
-  if (window.GROUNDWORK_ACCESS && showBrief && !hasSavedBrief) openBrief();
-  else closeBrief();
+
   renderSavedBriefs();
   updateConceptImage(state.cuisine);
   syncBriefControls();
   syncSavedLocations();
+  if (window.GROUNDWORK_ACCESS && showBrief && !hasSavedBrief) {
+    openBrief();
+    return;
+  }
+  closeBrief();
   loadDashboard();
 }
 
@@ -770,7 +773,7 @@ function conceptSuggestionsFor(query) {
 }
 
 function closeConceptSuggestions() {
-  document.querySelectorAll("#conceptInput, #briefConceptName, #searchInput").forEach(input => {
+  document.querySelectorAll("#conceptInput, #searchInput").forEach(input => {
     const list = document.querySelector(`#${input.getAttribute("aria-controls")}`);
     list.hidden = true;
     list.replaceChildren();
@@ -1840,11 +1843,10 @@ function renderMap() {
   }
   installPropertyLayers();
   syncRestaurantVisibility();
-  document.querySelector(".map-options").hidden = isHexLayer();
   document.querySelector("#mapInventorySelect").disabled = isHexLayer();
   document.querySelector("#mapLayerSelect").disabled = !!activeHeatMetric;
   document.querySelector("#mapInventorySelect").hidden = isHexLayer();
-  document.querySelector("#mapLayerSelect").hidden = !!activeHeatMetric;
+  document.querySelector("#mapLayerSelect").hidden = isHexLayer() || !!activeHeatMetric;
   document.querySelector(".legend-precision-entry").hidden = mapInventory !== "properties" || !propertyMapData?.features.some(row => row.properties.approximate);
   document.querySelector(".map-legend")?.classList.toggle("is-hex", isHexLayer());
   document.querySelector(".legend-recommendation-dot + span").textContent = mapInventory === "properties" && !isHexLayer() ? "Property Scenario / Lead" : "Recommended Area";
@@ -1985,7 +1987,7 @@ function renderRanking() {
   if (mapInventory === "properties" && !isHexLayer()) {
     const properties = overviewRecommendations("properties");
     const shown = properties;
-    table.innerHTML = `<div class="table-row header"><span>#</span><span>Space / record type</span><span>${dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? "Rank score" : "Match"}</span><span>Area</span><span>Access</span><span>Price</span><span>Size</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" aria-current="${row.id === selectedPropertyId}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic · not a listing" : "Sourced lead · verify"} · ${row.transaction === "purchase" ? "Purchase" : "Lease"}</small></button><span class="rank-score">${dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? displayNumber(row.fit_score) : row.property_match_score ?? row.location_score}</span><span>${displayNumber(row.location_score)}</span><span>${row.customer_access?.index ?? "—"}</span><span class="rank-price">${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} SF</span></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
+    table.innerHTML = `<div class="table-row header"><span>#</span><span>Space / record type</span><span>${dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? "Rank score" : "Match"}</span><span>Area</span><span>Access</span><span>Price</span><span>Size</span></div>${shown.map((row, index) => `<div class="table-row${row.id === selectedPropertyId ? " is-selected" : ""}" data-opportunity-property="${escapeHtml(row.id)}" aria-current="${row.id === selectedPropertyId}" tabindex="0"><span>${index + 1}</span><button class="place-name" type="button">${escapeHtml(row.address)}<small>${row.lead_type === "synthetic" ? "Synthetic · not a listing" : "Sourced lead · verify"} · ${row.transaction === "purchase" ? "Purchase" : "Lease"}</small></button><span data-column="Rank score" class="rank-score">${dashboard.survival_model?.ranking_mode === "survival_cuisine_gap" ? displayNumber(row.fit_score) : row.property_match_score ?? row.location_score}</span><span data-column="Area">${displayNumber(row.location_score)}</span><span data-column="Access">${row.customer_access?.index ?? "—"}</span><span class="rank-price">${escapeHtml(row.price_label)}</span><span>${displayNumber(row.sqft)} SF</span></div>`).join("")}${!properties.length ? '<div class="property-empty"><h3>No Properties Match This Brief</h3><button type="button" class="quiet-action" id="editOpportunityBrief">Edit Brief</button></div>' : ""}`;
     document.querySelector("#editOpportunityBrief")?.addEventListener("click", () => openBrief());
     document.querySelectorAll("[data-opportunity-property]").forEach(row => {
       const choose = () => {
@@ -2006,9 +2008,9 @@ function renderRanking() {
       <div class="table-row${row.id === selectedId ? " is-selected" : ""}" data-id="${row.id}" tabindex="0" role="row" aria-current="${row.id === selectedId ? "true" : "false"}">
         <button type="button">${index + 1}</button>
         <button class="place-name" type="button">${escapeHtml(row.name)}</button>
-        <span class="${scoreClass(row.opportunity)}">${row.opportunity}</span>
-        <span>${row.inverse_walkability ?? "--"}</span>
-        <span>${row.confidence_score}%</span>
+        <span data-column="Score" class="${scoreClass(row.opportunity)}">${row.opportunity}</span>
+        <span data-column="Access">${row.inverse_walkability ?? "--"}</span>
+        <span data-column="Evidence">${row.confidence_score}%</span>
         <button class="save-row" type="button" data-save-id="${row.id}" aria-label="${savedIds.includes(row.id) ? "Remove" : "Save"} ${escapeHtml(row.name)} ${savedIds.includes(row.id) ? "from" : "to"} comparison" aria-pressed="${savedIds.includes(row.id)}">${savedIds.includes(row.id) ? "Saved" : "Save"}</button>
       </div>
     `).join("")}
@@ -2153,9 +2155,10 @@ function renderMarketProfile() {
 function renderCustomerAccess() {
   const board = document.querySelector("#customerAccessBoard");
   if (!board || !dashboard) return;
+  const revision = ++customerAccessRequest;
   const location = selectedLocation();
   const access = location.customer_access || {};
-  const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId);
+  const property = (dashboard.properties || []).find(row => row.id === selectedPropertyId && row.location_id === location.id);
   const percentage = value => value == null ? "Unavailable" : `${Math.round(value * 100)}%`;
   const options = (values, selected) => values.map(([value, label]) => `<option value="${value}" ${value === selected ? "selected" : ""}>${label}</option>`).join("");
   const priceField = mode => mode === "tier"
@@ -2165,6 +2168,12 @@ function renderCustomerAccess() {
   board.innerHTML = `
     <div class="access-heading"><div><span class="eyebrow">${escapeHtml(location.borough)}</span><h3>${escapeHtml(location.name)}</h3></div><span class="access-status">${access.index == null ? "Limited Coverage" : "Network Assessment"}</span></div>
     ${property ? `<div class="selected-property-access"><div><span>${propertyRecordLabel(property)}</span><strong>${escapeHtml(property.address)}</strong></div><div><span>Property Access</span><strong>${property.customer_access?.index == null ? "Unavailable" : `${property.customer_access.index}/100`}</strong></div></div>` : ""}
+    <div class="access-summary market-measures">
+      ${measure("Area access score", access.index == null ? "Unavailable" : `${access.index}<small>/100</small>`, "Walking network from the tract center")}
+      ${measure("Resident Reach", displayNumber(access.resident_opportunities), "Distance-weighted residents")}
+      ${measure("Workplace Reach", displayNumber(access.worker_opportunities), "Distance-weighted jobs")}
+      ${measure("Reachable Origins", displayNumber(access.reachable_origin_tracts), `${access.max_walk_minutes || 30}-Minute Walking Catchment`)}
+    </div>
     <form class="access-controls" id="customerAccessForm" data-price-mode="${state.priceMode}">
       <label class="control-field"><span>Dining Style</span><select name="serviceStyle">${options([["quick_service", "Quick Service"], ["casual", "Casual Dining"], ["fine_dining", "Fine Dining"]], state.serviceStyle)}</select></label>
       <label class="control-field"><span>Customer Focus</span><select name="audience">${options([["residents", "Local Residents"], ["workers", "Nearby Workers"], ["destination", "Destination Diners"]], state.audience)}</select></label>
@@ -2172,13 +2181,7 @@ function renderCustomerAccess() {
       <div id="accessPriceValue">${priceField(state.priceMode)}</div>
       <div class="access-form-actions"><div class="segmented-control" role="group" aria-label="Customer Access Price Input"><button type="button" data-access-price="tier" aria-pressed="${state.priceMode === "tier"}">Price Tier</button><button type="button" data-access-price="exact" aria-pressed="${state.priceMode === "exact"}">Per Guest</button></div><button class="primary-action" type="submit">Update Assessment</button></div>
     </form>
-    <div class="access-summary market-measures">
-      ${measure("Area Inverse Walkability", access.index == null ? "Unavailable" : `${access.index}<small>/100</small>`, "Tract-Center Customer-Access Index")}
-      ${measure("Resident Reach", displayNumber(access.resident_opportunities), "Distance-Weighted Resident Opportunities")}
-      ${measure("Workplace Reach", displayNumber(access.worker_opportunities), "Distance-Weighted Job Opportunities")}
-      ${measure("Reachable Origins", displayNumber(access.reachable_origin_tracts), `${access.max_walk_minutes || 30}-Minute Walking Catchment`)}
-    </div>
-    <div class="access-detail-grid"><section class="access-origins"><div class="access-section-head"><h3>Origin Areas</h3><button class="quiet-action" id="accessMapButton" type="button">View On Map</button></div><div id="accessOriginRows" aria-live="polite">${access.index == null ? '<p class="access-empty">Insufficient coverage for a customer-access ranking.</p>' : '<p class="access-empty">Loading Origin Areas...</p>'}</div></section>
+    <div class="access-detail-grid"><section class="access-origins"><div class="access-section-head"><h3>Origin Areas</h3><button class="quiet-action" id="accessMapButton" type="button">View On Map</button></div><div id="accessOriginRows" aria-live="polite">${access.index == null ? '<p class="access-empty">Insufficient coverage for a customer-access ranking.</p>' : '<p class="access-empty">Loading origin areas…</p>'}</div></section>
     <aside class="access-coverage"><h3>Assessment Coverage</h3><div class="kv"><span>Walking Routes</span><strong>${percentage(access.routing_coverage)}</strong></div><div class="kv"><span>Resident Income</span><strong>${percentage(access.income_coverage)}</strong></div><div class="kv"><span>Area Walkability</span><strong>${location.walkability ?? "--"}/100</strong></div><div class="kv"><span>Travel Half-Life</span><strong>${access.travel_half_life_minutes ?? "--"} min</strong></div><div class="kv"><span>Assessment Date</span><strong>${escapeHtml(access.as_of || "Unavailable")}</strong></div>
     <details class="access-assumptions"><summary>Assessment Basis</summary><p>Local OSM walking routes, ACS residents and LODES jobs. Tract centroids represent origin areas. Travel and affordability settings are assumptions; transit journeys are not included.</p></details></aside></div>
     <div class="access-footer"><small>Relative access estimates, not predicted visits.</small><button class="quiet-action" id="accessRankButton" type="button">${state.sortBy === "inverse_walkability" ? "Restore Location Ranking" : "Rank Locations By Access"}</button></div>
@@ -2189,7 +2192,7 @@ function renderCustomerAccess() {
     form.querySelectorAll("[data-access-price]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
     document.querySelector("#accessPriceValue").innerHTML = priceField(form.dataset.priceMode);
   }));
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
     const values = new FormData(form);
@@ -2200,7 +2203,15 @@ function renderCustomerAccess() {
     if (state.priceMode === "tier") { state.priceTier = values.get("priceTier"); state.averageCheck = PRICE_DEFAULTS[state.priceTier]; }
     else state.averageCheck = Number(values.get("averageCheck"));
     syncBriefControls();
-    loadDashboard();
+    const apply = form.querySelector('[type="submit"]');
+    apply.disabled = true;
+    apply.textContent = "Updating…";
+    try {
+      await loadDashboard();
+    } finally {
+      apply.disabled = false;
+      apply.textContent = "Update Assessment";
+    }
   });
   document.querySelector("#accessMapButton").addEventListener("click", () => {setActiveLayer("inverse_walkability"); selectView("discover");});
   document.querySelector("#accessRankButton").addEventListener("click", async () => {
@@ -2220,7 +2231,6 @@ function renderCustomerAccess() {
     target.innerHTML = origins.length ? `<table class="access-origin-table"><thead><tr><th scope="col">Area</th><th scope="col">Walk</th><th scope="col">Weighted Reach</th></tr></thead><tbody>${origins.map(row => `<tr><th scope="row">${escapeHtml(row.name)}<small>Tract ${escapeHtml(row.geoid.slice(-6))}</small></th><td>${row.walking_minutes} min</td><td>${displayNumber(row.weighted_opportunities)}</td></tr>`).join("")}</tbody></table>` : '<p class="access-empty">No reachable origin areas recorded.</p>';
   };
   if (customerAccessCache.has(key)) {showOrigins(customerAccessCache.get(key)); return;}
-  const revision = ++customerAccessRequest;
   fetch(`/api/customer-access?${params}`).then(response => {if (!response.ok) throw new Error("Unavailable"); return response.json();}).then(result => {
     if (revision !== customerAccessRequest || selectedId !== location.id || activeView !== "access") return;
     customerAccessCache.set(key, result.origins || []);
@@ -2281,7 +2291,14 @@ let advisorResearchKey = null;
 let advisorBriefKey = null;
 let dashboardModulesInitialized = false;
 
+function updateAdvisorChrome() {
+  const advisorOpen = activeView === "advisor";
+  document.body.classList.toggle("advisor-open", advisorOpen);
+  document.body.classList.toggle("advisor-sample", advisorOpen && advisorModeControl.value === "sample");
+}
+
 function updateAdvisorMode() {
+  updateAdvisorChrome();
   for (const element of document.querySelectorAll("[data-advisor-mode]")) {
     const visible = element.dataset.advisorMode === advisorModeControl.value;
     element.hidden = !visible;
@@ -2387,7 +2404,7 @@ async function generateSiteBrief(event) {
     } else {
       advisorEvidenceVersion = result.evidence_version;
       renderSiteBrief(result, panel);
-      polish.hidden = false;
+      polish.hidden = !document.body.hasAttribute("data-advisor-wording");
     }
     status.textContent = [result.scope, wording ? "Local AI wording" : "Evidence brief", result.release].filter(Boolean).join(" · ");
   } catch (error) {
@@ -2653,19 +2670,33 @@ function renderDecisionLab(panel, result, params, signal) {
   const baseline = scenarioById.get(summary.baseline_id);
   panel.replaceChildren();
   decisionLabText(panel, "h3", "Decision brief");
-  if (baseline) decisionLabText(panel, "p", `Current search · ${decisionLabScenarioLabel(baseline)}`);
-  decisionLabText(panel, "p", [result.ranking_basis, result.release].filter(Boolean).join(" · "));
+  if (typeof result.brief === "string") decisionLabText(panel, "p", result.brief).className = "decision-lab-finding";
+  const metrics = decisionLabText(panel, "dl");
+  metrics.className = "decision-lab-metrics";
+  for (const [label, value] of [
+    ["Scenarios tested", summary.scenario_count],
+    ["Comparable", summary.comparable_count],
+    ["Insufficient evidence", summary.insufficient_count],
+    ["Unavailable", summary.unavailable_count],
+  ]) {
+    const metric = decisionLabText(metrics, "div");
+    decisionLabText(metric, "dt", label);
+    decisionLabText(metric, "dd", String(value));
+  }
+
+  const basis = decisionLabText(panel, "details");
+  decisionLabText(basis, "summary", "Assumptions and evidence coverage");
+  if (baseline) decisionLabText(basis, "p", `Current search · ${decisionLabScenarioLabel(baseline)}`);
+  decisionLabText(basis, "p", [result.ranking_basis, result.release].filter(Boolean).join(" · "));
   if (result.assumptions) {
     const {borough, cuisine, service_style: serviceStyle, audience} = result.assumptions;
     const scope = [borough || "All NYC", cuisine === "any" ? null : cuisine, serviceStyle, audience]
       .filter(Boolean).map(value => value.replaceAll("_", " "));
-    decisionLabText(panel, "p", scope.join(" · "));
+    decisionLabText(basis, "p", scope.join(" · "));
   }
-  if (result.method_note) decisionLabText(panel, "p", result.method_note);
-  decisionLabText(panel, "p", `${summary.comparable_count} of ${summary.scenario_count} scenarios were comparable. ${summary.insufficient_count} had insufficient evidence and ${summary.unavailable_count} were unavailable for comparison.`);
-  if (summary.coverage_changed_pair_count) decisionLabText(panel, "p", `The set of scored areas changed in ${summary.coverage_changed_pair_count} one-assumption comparisons. Shortlist moves below compare areas with a score on both sides.`);
-  if (typeof result.brief === "string") decisionLabText(panel, "p", result.brief);
-  if (summary.tied_cutoff_count) decisionLabText(panel, "p", "Equal scores at the cutoff can span several rank positions. The possible shortlist includes all areas tied there.");
+  if (result.method_note) decisionLabText(basis, "p", result.method_note);
+  if (summary.coverage_changed_pair_count) decisionLabText(basis, "p", `The set of scored areas changed in ${summary.coverage_changed_pair_count} one-assumption comparisons. Shortlist moves below compare areas with a score on both sides.`);
+  if (summary.tied_cutoff_count) decisionLabText(basis, "p", "Equal scores at the cutoff can span several rank positions. The possible shortlist includes all areas tied there.");
 
   const comparison = decisionLabText(panel, "details");
   decisionLabText(comparison, "summary", "Results for each scenario");
@@ -3016,13 +3047,25 @@ async function sendAdvisorChat(rawMessage) {
     if (signal.aborted) return;
     syncAdvisorChatScope();
     if (signal.aborted) return;
+    if (response.status === 409) {
+      clearAdvisorChat("The previous conversation expired or its data changed. Send your question to start again.");
+      advisorChat.input.value = message;
+      advisorChat.input.focus({preventScroll: true});
+      return;
+    }
     if (!response.ok || typeof result?.answer !== "string" || !result.answer.trim()) {
       throw new Error(result?.error || "The Advisor could not answer. Try sending your question again.");
     }
+    const followReply = advisorChat.thread.scrollHeight - advisorChat.thread.scrollTop - advisorChat.thread.clientHeight <= 3;
     renderAdvisorChatReply(result, turn);
     advisorChat.context = typeof result.context === "string" ? result.context : null;
     while (advisorChat.thread.children.length > 12) advisorChat.thread.firstElementChild.remove();
-    advisorChat.thread.scrollTop = advisorChat.thread.scrollHeight;
+    // Keep the beginning of a long answer visible, including on narrow displays.
+    // Preserve the reader’s position if they scrolled up during the request.
+    if (followReply) {
+      const delta = turn.getBoundingClientRect().top - advisorChat.thread.getBoundingClientRect().top;
+      advisorChat.thread.scrollTop += delta;
+    }
     advisorChat.status.textContent = "";
   } catch (error) {
     if (signal.aborted) return;
@@ -3089,9 +3132,9 @@ function syncAdvisorResults() {
 function renderCompare() {
   const candidates = savedIds.map(id => allLocations().find(row => row.id === id)).filter(Boolean);
   const available = dashboard.locations.filter(row => !savedIds.includes(row.id));
-  const addControl = savedIds.length < 4 ? `<select id="addComparison" aria-label="Add Location To Comparison"><option value="">Add Location</option>${available.map(row => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join("")}</select>` : "";
+  const addControl = savedIds.length < 4 ? `<select id="addComparison" aria-label="Add location to comparison"><option value="">Add a location</option>${available.map(row => `<option value="${row.id}">${escapeHtml(row.name)}</option>`).join("")}</select>` : "";
   if (!candidates.length) {
-    document.querySelector("#compareBoard").innerHTML = `<div class="comparison-empty"><h3>No Saved Locations Yet</h3><p>Select locations from Explore or add one here.</p>${addControl}</div>`;
+    document.querySelector("#compareBoard").innerHTML = `<div class="comparison-empty"><h3>Compare saved locations</h3><p>Save up to four locations to compare their scores and market evidence.</p>${addControl}</div>`;
   } else {
     const rows = [
       ["Location Score", "opportunity"], ["Customer Access", "inverse_walkability"],
@@ -3101,20 +3144,24 @@ function renderCompare() {
     ];
     const leader = [...candidates].sort((a, b) => b.opportunity - a.opportunity)[0];
     const differential = candidates.length > 1 ? Math.max(...candidates.map(row => row.opportunity)) - Math.min(...candidates.map(row => row.opportunity)) : null;
+    const scoreSummary = differential === null ? "Add another location for a side-by-side comparison."
+      : differential === 0 ? "These locations have the same location score."
+      : `The highest and lowest location scores differ by ${differential} ${differential === 1 ? "point" : "points"}.`;
     document.querySelector("#compareBoard").innerHTML = `
-      <div class="comparison-toolbar"><span>${candidates.length} Of 4 Locations Saved</span>${addControl}</div>
-      <div class="comparison-scroll"><table class="comparison-table"><thead><tr><th scope="col">Measure</th>${candidates.map(row => `<th scope="col"><button type="button" class="comparison-place" data-open-id="${row.id}">${escapeHtml(row.name)}</button><button type="button" class="comparison-remove" data-remove-id="${row.id}" aria-label="Remove ${escapeHtml(row.name)}">×</button></th>`).join("")}</tr></thead><tbody>
+      <div class="comparison-toolbar"><span>${candidates.length} of 4 locations saved</span>${addControl}</div>
+      <div class="comparison-scroll" tabindex="0" role="region" aria-label="Saved location comparison"><table class="comparison-table" style="--location-count:${candidates.length}"><thead><tr><th scope="col">Measure</th>${candidates.map(row => `<th scope="col"><button type="button" class="comparison-place" data-open-id="${row.id}">${escapeHtml(row.name)}</button><button type="button" class="comparison-remove" data-remove-id="${row.id}" aria-label="Remove ${escapeHtml(row.name)}">×</button></th>`).join("")}</tr></thead><tbody>
       ${rows.map(([label, key]) => {
         const values = candidates.map(row => row[key]).filter(value => value != null);
         const max = Math.max(...values);
-        return `<tr><th scope="row">${label}</th>${candidates.map(row => `<td class="${row[key] != null && row[key] === max && candidates.length > 1 ? "comparison-best" : ""}">${row[key] ?? "--"}${key === "confidence_score" ? "%" : ""}</td>`).join("")}</tr>`;
+        const hasDifference = values.length > 1 && Math.min(...values) < max;
+        return `<tr><th scope="row">${label}</th>${candidates.map(row => `<td class="${hasDifference && row[key] === max ? "comparison-best" : ""}">${row[key] == null ? "—" : row[key] + (key === "confidence_score" ? "%" : "")}</td>`).join("")}</tr>`;
       }).join("")}
       <tr><th scope="row">Assessment Basis</th>${candidates.map(row => `<td>${assessmentBasis(row)}</td>`).join("")}</tr>
       <tr><th scope="row">Recorded Restaurants</th>${candidates.map(row => `<td>${displayNumber(row.market_profile?.active_restaurants)}</td>`).join("")}</tr>
       <tr><th scope="row">Local Residents</th>${candidates.map(row => `<td>${displayNumber(row.market_profile?.population)}</td>`).join("")}</tr>
       <tr><th scope="row">Nearby Jobs</th>${candidates.map(row => `<td>${displayNumber(row.market_profile?.jobs)}</td>`).join("")}</tr>
       </tbody></table></div>
-      <div class="comparison-summary"><strong>${escapeHtml(leader.name)}</strong><span>${candidates.length === 1 ? "Add Another Location For A Direct Comparison." : `${differential}-Point Spread In Location Scores. Compare The Underlying Customer, Access And Competition Measures Before Deciding.`}</span></div>`;
+      <div class="comparison-summary"><strong>${escapeHtml(leader.name)}</strong><span>${scoreSummary}</span></div>`;
   }
   document.querySelector("#addComparison")?.addEventListener("change", event => {
     if (event.target.value) toggleSavedLocation(event.target.value);
@@ -3137,7 +3184,7 @@ function renderLease() {
   const listingCount = candidates.filter(row => row.lead_type === "listing").length;
   const syntheticCount = candidates.filter(row => row.lead_type === "synthetic").length;
   const registryCount = candidates.filter(row => row.lead_type === "registry_record").length;
-  const filter = `<p class="property-intro">Explore modeled spaces, source-reported leads and historical registry records. These are different kinds of evidence; none confirms current availability.</p><details class="ranking-explanation"><summary>Why space match can differ from area score</summary><p>The existing synthetic match index combines 70% area score, 23% modeled space readiness/format fit and 7% budget fit. Sourced leads use area score after budget screening. Access-ranked searches use property access instead.</p></details><div class="property-toolbar"><span>${listingCount} Sourced Leads · ${syntheticCount} Synthetic Scenarios · ${registryCount} Registry Records</span><label class="property-record-filter">Record type<select id="propertyRecordType"><option value="opportunities" ${propertyView === "opportunities" ? "selected" : ""}>Spaces & scenarios</option><option value="listing" ${propertyView === "listing" ? "selected" : ""}>Sourced leads</option><option value="synthetic" ${propertyView === "synthetic" ? "selected" : ""}>Synthetic scenarios</option>${state.dealType !== "purchase" ? `<option value="registry_record" ${propertyView === "registry_record" ? "selected" : ""}>Registry research</option>` : ""}<option value="all" ${propertyView === "all" ? "selected" : ""}>All records</option></select></label></div>`;
+  const filter = `<p class="property-intro">Explore sourced leads, modeled spaces and historical storefront records. Confirm availability and terms with the source.</p><details class="ranking-explanation"><summary>Why space match can differ from area score</summary><p>The existing synthetic match index combines 70% area score, 23% modeled space readiness/format fit and 7% budget fit. Sourced leads use area score after budget screening. Access-ranked searches use property access instead.</p></details><div class="property-toolbar"><span>${listingCount} sourced lead${listingCount === 1 ? "" : "s"} · ${syntheticCount} modeled space${syntheticCount === 1 ? "" : "s"} · ${registryCount} registry record${registryCount === 1 ? "" : "s"}</span><label class="property-record-filter">Record type<select id="propertyRecordType"><option value="opportunities" ${propertyView === "opportunities" ? "selected" : ""}>Spaces & scenarios</option><option value="listing" ${propertyView === "listing" ? "selected" : ""}>Sourced leads</option><option value="synthetic" ${propertyView === "synthetic" ? "selected" : ""}>Synthetic scenarios</option>${state.dealType !== "purchase" ? `<option value="registry_record" ${propertyView === "registry_record" ? "selected" : ""}>Registry research</option>` : ""}<option value="all" ${propertyView === "all" ? "selected" : ""}>All records</option></select></label></div>`;
   if (state.dealType === "purchase" && propertyView === "registry_record") propertyView = "opportunities";
   if (propertyView === "opportunities") candidates = candidates.filter(row => row.lead_type !== "registry_record");
   else if (propertyView !== "all") candidates = candidates.filter(row => row.lead_type === propertyView);
@@ -3216,7 +3263,12 @@ function renderLease() {
       </article>
     `;
   }).join("") + (candidates.length > shown.length ? `<button class="quiet-action property-more" type="button" id="showMoreProperties">Show More · ${candidates.length - shown.length} Remaining</button>` : "");
-  document.querySelector("#showMoreProperties")?.addEventListener("click", () => { propertyVisible += 12; renderLease(); });
+  document.querySelector("#showMoreProperties")?.addEventListener("click", () => {
+    propertyVisible += 12;
+    renderLease();
+    const cards = document.querySelectorAll("#leaseBoard [data-property-card]");
+    cards[shown.length]?.querySelector("summary")?.focus();
+  });
   document.querySelectorAll("[data-property-map]").forEach(button => button.addEventListener("click", () => {
     const property = (dashboard.properties || []).find(row => row.id === button.dataset.propertyMap);
     if (!property) return;
@@ -3233,6 +3285,7 @@ function renderLease() {
 function bindPropertyFilters() {
   document.querySelector("#propertyRecordType")?.addEventListener("change", event => {
     propertyView = event.target.value; propertyVisible = 12; renderLease();
+    document.querySelector("#propertyRecordType").focus();
   });
   document.querySelectorAll("[data-property-view]").forEach(button => button.addEventListener("click", () => {
     propertyView = button.dataset.propertyView;
@@ -3350,7 +3403,8 @@ function syncSavedMenu() {
   try {
     const spend = state.priceMode === "tier" ? PRICE_DEFAULTS[state.priceTier] : state.averageCheck;
     const oldKey = `groundwork-menu-v1:${JSON.stringify([normalizeConceptText(conceptName()), state.cuisine, state.profile, state.dietary, spend])}`;
-    const stored = JSON.parse(localStorage.getItem(key) || localStorage.getItem(oldKey) || "[]");
+    // Pre-account menus belong to the guest workspace until its owner imports it.
+    const stored = JSON.parse(localStorage.getItem(key) || (!accountOwner && localStorage.getItem(oldKey)) || "[]");
     savedMenu = Array.isArray(stored) ? stored.filter(item => item && typeof item.id === "string" &&
       typeof item.name === "string" && menuSections.includes(item.section)).slice(0, 100) : [];
     if (!localStorage.getItem(key) && savedMenu.length) localStorage.setItem(key, JSON.stringify(savedMenu));
@@ -3566,12 +3620,12 @@ function renderEconomicsCharts(result) {
   document.querySelector("#editEconomicsInputs").addEventListener("click", () => {
     const editor = document.querySelector("#economicsEditor"); editor.open = true; editor.scrollIntoView({block:"start",behavior:"smooth"});
   });
-  const colors = getComputedStyle(document.documentElement);
-  const text = colors.getPropertyValue("--text").trim() || "#38515a";
-  const line = colors.getPropertyValue("--line").trim() || "#d6e1e8";
   const series = (name,rows,x,y,color,dash=[])=>({label:name,data:rows.map(row=>({x:row[x],y:row[y]})),borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:0,pointHitRadius:10,borderDash:dash,tension:0});
   const draw = (id,datasets,xTitle,yTitle) => {
-    economicsCharts.push(new Chart(document.querySelector(`#${id}`),{type:"line",data:{datasets},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{intersect:false,mode:"nearest"},plugins:{legend:{labels:{color:text,boxWidth:12,font:{size:11}}},tooltip:{callbacks:{label:context=>`${context.dataset.label}: ${money(context.parsed.y)}`}}},scales:{x:{type:"linear",title:{display:true,text:xTitle,color:text},ticks:{color:text,maxTicksLimit:6},grid:{color:line}},y:{title:{display:true,text:yTitle,color:text},ticks:{color:text,maxTicksLimit:6},grid:{color:line}}}}}));
+    const options = financialChartOptions(xTitle, yTitle);
+    options.scales.x.type = "linear";
+    options.interaction.mode = "nearest";
+    economicsCharts.push(new Chart(document.getElementById(id), {type: "line", data: {datasets}, options}));
   };
   const rows = result.volume_curve;
   const mainSeries = [series("Revenue",rows,"covers","revenue","#15836e"),series("Total cost",rows,"covers","total_cost","#c44b55")];
@@ -3608,11 +3662,14 @@ function exportMenu() {
 }
 
 function renderPanels() {
+  updateAdvisorChrome();
   renderAnalysisNavigation();
   const section = ["lease", "finance", "menu"].includes(activeView) ? "lease" : ["workspace", "reports", "layers", "settings"].includes(activeView) ? "reports" : "discover";
   document.querySelectorAll("[data-section-view]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.sectionView === section)));
   document.querySelectorAll(".nav-group").forEach(group => group.classList.toggle("has-active-tab", !!group.querySelector(".is-active")));
-  document.querySelector(".workspace")?.classList.toggle("is-discover", activeView === "discover");
+  const workspace = document.querySelector(".workspace");
+  workspace?.classList.toggle("is-discover", activeView === "discover");
+  workspace?.classList.toggle("is-settings", activeView === "settings");
   document.querySelectorAll("[data-panel]").forEach((panel) => {
     panel.classList.toggle("is-hidden", panel.dataset.panel !== activeView);
   });
@@ -3654,7 +3711,6 @@ function renderConceptChrome() {
   document.title = `${titles[activeView] || "Location Search"} | Groundwork NYC`;
   document.querySelector("#activeConceptName").textContent = name;
   document.querySelector("#sampleNotice").hidden = !sampleMode;
-  document.querySelector("#briefSkip").textContent = sampleMode ? "Explore a sample" : "Cancel";
   document.querySelector("#activeFormat").textContent = `${dealLabel(state.dealType)} · ${profileLabel(state.profile)}`;
   document.querySelector("#activeCuisine").textContent = state.cuisine === "custom"
     ? (document.querySelector("#briefCustomCuisine").value.trim() || "Other Cuisine") : cuisineLabel();
@@ -3823,12 +3879,28 @@ function syncBriefControls() {
 }
 
 function closeBrief() {
-  document.querySelector("#briefOverlay").classList.remove("is-open");
+  const overlay = document.querySelector("#briefOverlay");
+  const hadFocus = overlay.contains(document.activeElement);
+  overlay.classList.remove("is-open");
+  if (!document.querySelector("#welcomeOverlay").classList.contains("is-open")) {
+    document.querySelector(".app-frame").inert = false;
+    if (hadFocus) document.querySelector("#briefEditButton").focus();
+  }
 }
 
 function openBrief() {
   syncBriefControls();
-  document.querySelector("#briefOverlay").classList.add("is-open");
+  const overlay = document.querySelector("#briefOverlay");
+  overlay.classList.add("is-open");
+  const onboarding = !entryHasSavedBrief && !entryHasSubmitted;
+  if (onboarding) restoreEntryDraft();
+  entryForm.inert = false;
+  const skip = document.querySelector("#briefSkip");
+  if (onboarding && accountOwner) skip.textContent = "Sign out";
+  if (!document.querySelector("#welcomeOverlay").classList.contains("is-open")) {
+    document.querySelector(".app-frame").inert = true;
+    document.querySelector("#briefTitle").focus({preventScroll: true});
+  }
 }
 
 function applyBrief() { submitEntryBrief(); }
@@ -3938,7 +4010,12 @@ document.querySelector("#financeScenarioForm").addEventListener("submit", event 
 });
 
 document.querySelector("#briefSkip").addEventListener("click", () => {
+  if (accountOwner && !entryHasSavedBrief && !entryHasSubmitted) {
+    document.querySelector("#logoutForm").requestSubmit();
+    return;
+  }
   closeBrief();
+  if (!dashboard) loadDashboard();
 });
 
 
@@ -3977,7 +4054,7 @@ document.querySelector("#economicsUseProperty").addEventListener("click", () => 
     calculateEconomics();
   }
 });
-document.querySelector("#highlightBoroughs").addEventListener("change", event => {
+document.querySelector("#highlightBoroughs")?.addEventListener("change", event => {
   highlightBoroughs = event.target.checked;
   installBoroughHighlight();
 });
@@ -4001,6 +4078,7 @@ document.querySelector("#savedBriefs").addEventListener("click", event => {
     state.ideaChoice = typeof brief.ideaChoice === "string" ? brief.ideaChoice : "";
     briefFields.forEach(key => { if (typeof brief[key] === typeof state[key]) state[key] = brief[key]; });
     sampleMode = false; entryHasSavedBrief = true;
+    persistBrief();
     selectedId = null; selectedPropertyId = null;
     syncBriefControls();
     selectView("discover");
@@ -4013,21 +4091,6 @@ document.querySelector("#savedBriefs").addEventListener("click", event => {
     queueWorkspaceSync();
   }
 });
-document.querySelectorAll("[data-auth-mode]").forEach(button => button.addEventListener("click", () => {
-  const signup = button.dataset.authMode === "signup";
-  document.querySelector("#authForm").action = `/auth/${signup ? "signup" : "login"}`;
-  document.querySelector("#confirmField").hidden = !signup;
-  document.querySelector("#confirmField input").required = signup;
-  document.querySelector("#authForm input[name=password]").autocomplete = signup ? "new-password" : "current-password";
-  document.querySelector(".auth-submit").textContent = signup ? "Create Account" : "Log In";
-  document.querySelectorAll("[data-auth-mode]").forEach(choice => choice.setAttribute("aria-pressed", String(choice === button)));
-}));
-document.querySelector(`[data-auth-mode="${document.querySelector("#authForm").action.endsWith("/signup") ? "signup" : "login"}"]`)?.click();
-document.querySelectorAll("[data-auth-open]").forEach(button => button.addEventListener("click", () => {
-  document.querySelector(`[data-auth-mode="${button.dataset.authOpen}"]`).click();
-  document.querySelector("#welcomeOverlay").classList.add("is-open");
-}));
-document.querySelector("#closeAccessButton")?.addEventListener("click", () => document.querySelector("#welcomeOverlay").classList.remove("is-open"));
 document.querySelectorAll("[data-logout]").forEach(button => button.addEventListener("click", async () => {
   button.disabled = true;
   clearTimeout(workspaceSyncTimer);
@@ -4042,13 +4105,16 @@ if (advisorPreview) selectView("advisor");
 function initializeDashboardModules({showBrief = true} = {}) {
   if (dashboardModulesInitialized) return;
   dashboardModulesInitialized = true;
-  initializeWorkspace({showBrief});
+  workspaceInitialization = initializeWorkspace({showBrief});
   initializePlanningControls();
   initializeMenuLab();
   initializeMenuLibrary();
   initializeBusinessWorkspace();
 }
-if (advisorPreview !== "sample") initializeDashboardModules({showBrief: advisorPreview !== "live"});
+if (advisorPreview === "live" || (!advisorPreview && window.GROUNDWORK_ACCESS)) {
+  const settingsResponse = document.querySelector("[data-auth-settings-response]");
+  initializeDashboardModules({showBrief: advisorPreview !== "live" && !settingsResponse});
+}
 setActiveLayer(activeLayer);
 
 document.querySelector("#recommendationLimit").addEventListener("change", event => {

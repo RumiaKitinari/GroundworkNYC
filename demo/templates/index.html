@@ -10,9 +10,10 @@
     <link rel="stylesheet" href="{{ asset_url('css/explorers.css') }}" />
     <link rel="stylesheet" href="{{ asset_url('css/entry.css') }}" />
     <link rel="stylesheet" href="{{ asset_url('css/product.css') }}" />
+    <link rel="stylesheet" href="{{ asset_url('css/auth.css') }}" />
   </head>
-  <body{% if advisor_preview %} data-advisor-preview="{{ advisor_preview }}"{% endif %}>
-    <div class="app-frame">
+  <body{% if advisor_preview %} data-advisor-preview="{{ advisor_preview }}"{% endif %}{% if advisor_wording %} data-advisor-wording{% endif %}>
+    <div class="app-frame" inert>
       <aside class="rail">
         <div class="brand">
           <div class="brand__mark">GW</div>
@@ -96,7 +97,7 @@
         <header class="topbar">
           <div>
             <div class="eyebrow">Location Intelligence</div>
-            <h1 id="workspaceTitle">Explore New York City</h1>
+            <h1 id="workspaceTitle" tabindex="-1">Explore New York City</h1>
           </div>
           <div class="top-actions">
             <select id="locationSelect" class="location-select" aria-label="Selected Location"></select>
@@ -114,7 +115,7 @@
                 <path d="M3 4v5h5"></path>
               </svg>
             </button>
-            <button class="quiet-action settings-shortcut" type="button" onclick="selectView('settings')" aria-label="Workspace settings">Settings</button>
+            <button class="quiet-action settings-shortcut" type="button" onclick="selectView('settings'); document.getElementById('workspaceTitle').focus()" aria-label="Workspace settings">Settings</button>
           </div>
         </header>
 
@@ -165,8 +166,7 @@
                   <optgroup label="Competition"><option value="competition_balance">Competition Balance</option><option value="market_gap">Cuisine Supply</option></optgroup>
                   <optgroup label="Commercial Fit"><option value="economics">Commercial Fit</option><option value="location_score">Overall Location Fit</option></optgroup>
                 </select>
-                <details class="map-options"><summary>Display options</summary><label class="borough-toggle"><input id="highlightBoroughs" type="checkbox" checked /> Boroughs</label><label class="restaurant-toggle" hidden><input id="showRestaurantsToggle" type="checkbox" /> Existing Restaurants</label>
-                <select id="mapLayerSelect" aria-label="Map Layer">
+                <select id="mapLayerSelect" aria-label="Scoring metric">
                   <option value="opportunity">Location Score</option>
                   <option value="walkability">Walkability</option>
                   <option value="inverse_walkability">Customer Access</option>
@@ -177,12 +177,12 @@
                   <option value="concept_demand">Concept Demand Index</option>
                   {% if spatial_backend_enabled|default(false) %}<option value="huff_demand" disabled>Huff Market Gaps (Unavailable)</option>{% endif %}
                 </select>
-                </details>
                 <select id="mapBasemapSelect" aria-label="Map View">
                   <option value="streets">Streets</option>
                   <option value="aerial">Aerial</option>
                   <option value="buildings3d">3D</option>
                 </select>
+                <label class="restaurant-toggle" hidden><input id="showRestaurantsToggle" type="checkbox" /> Existing Restaurants</label>
 
               </div>
             </div>
@@ -252,9 +252,8 @@
             <div class="compare-board" id="compareBoard"></div>
           </div>
 
-          <div class="table-module is-hidden" data-panel="advisor">
-            <div class="module-head compact"><h2>Site Advisor</h2></div>
-            <div class="comparison-summary" id="siteAdvisor" aria-label="Site Advisor">
+          <section class="table-module is-hidden" data-panel="advisor" aria-labelledby="workspaceTitle">
+            <div id="siteAdvisor">
               <div class="advisor-toolbar">
                 <label class="control-field"><span>Data source</span><select id="siteAdvisorMode">
                   <option value="live"{% if advisor_preview != 'sample' %} selected{% endif %}>Current dashboard data</option>
@@ -265,9 +264,8 @@
               <section id="advisorChat" data-advisor-mode="live" aria-label="Ask Groundwork"{% if advisor_preview == 'sample' %} hidden{% endif %}>
                 <p id="advisorChatDashboardScope" class="advisor-chat-scope"></p>
                 <div id="advisorChatWelcome">
-                  <div class="eyebrow">GROUNDWORK SITE ADVISOR</div>
-                  <h3>Where should we look?</h3>
-                  <p>Ask about a shortlist, a saved area, or what would change under different restaurant assumptions.</p>
+                  <h2>Where should we look?</h2>
+                  <p>Explore your shortlist, compare saved areas, or test how a change in guest spend affects your search.</p>
                   <div class="advisor-chat-prompts" aria-label="Suggested questions">
                     <button type="button" class="quiet-action" data-advisor-chat-prompt="Where should I start looking?">Find a shortlist</button>
                     <button type="button" class="quiet-action" data-advisor-chat-prompt="Compare my saved areas.">Compare saved areas</button>
@@ -281,7 +279,7 @@
                   <textarea id="advisorChatMessage" name="message" rows="2" maxlength="500" placeholder="Ask about your restaurant search…" required></textarea>
                   <button id="advisorChatSend" class="primary-action" type="submit">Send</button>
                 </form>
-                <p id="advisorChatHelp">Uses the current search and available evidence. Shift+Enter starts a new line.</p>
+                <p id="advisorChatHelp">Enter sends your question. Shift+Enter starts a new line.</p>
                 <p id="advisorChatStatus" role="status"></p>
               </section>
               <details id="advisorResearchTools"{% if advisor_preview == 'sample' %} open{% endif %}>
@@ -297,7 +295,7 @@
                   <div id="siteBriefResult" hidden></div>
                   <details id="siteDecisionLab" data-advisor-mode="live" open{% if advisor_preview == 'sample' %} hidden{% endif %}>
                     <summary>Decision Lab</summary>
-                    <p id="siteDecisionLabIntro">See which areas hold up as guest spend and trading hours change. The lab tests your current assumptions alongside any alternatives you enter, using the same geography and ranking as your search.</p>
+                    <p id="siteDecisionLabIntro">Compare your current search with alternative guest spend and trading hours. Geography and ranking stay fixed.</p>
                     <form id="siteDecisionLabForm" aria-describedby="siteDecisionLabIntro">
                       <div class="decision-lab-fields">
                         <fieldset>
@@ -331,7 +329,7 @@
                 </div>
               </details>
             </div>
-          </div>
+          </section>
 
           <div class="table-module is-hidden" data-panel="access">
             <div class="module-head compact"><h2>Customer Access</h2><span class="access-basis-label">Inverse Walkability</span></div>
@@ -505,8 +503,7 @@
             <div class="layer-board" id="layerBoard"></div>
           </div>
 
-          <div class="table-module is-hidden" data-panel="settings">
-            <div class="module-head compact"><h2>Settings</h2></div>
+          <section class="table-module is-hidden" data-panel="settings" aria-labelledby="workspaceTitle">
             <div class="settings-board">
               <div class="settings-row">
                 <div><h3>Appearance</h3></div>
@@ -516,18 +513,13 @@
                   <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
                 </div>
               </div>
-              <div class="settings-row">
-                <div><h3>Account</h3><span>{{ email if email else 'Guest' }}</span></div>
-                <div class="settings-account-actions">
-                  {% if access == 'guest' %}<button type="button" data-auth-open="login">Log In</button><button type="button" data-auth-open="signup">Sign Up</button>{% elif access == 'account' %}<button type="button" data-logout>Log Out</button>{% endif %}
-                </div>
-              </div>
+              {% include "auth_account.html" %}
               <div class="settings-row settings-row--saved">
                 <div><h3>Saved Concepts</h3><span id="workspaceSyncStatus" role="status"></span></div>
                 <div id="savedBriefs" class="saved-briefs"></div>
               </div>
             </div>
-          </div>
+          </section>
 
           <aside class="feed-module">
             <div class="module-head compact">
@@ -541,34 +533,14 @@
       </main>
     </div>
 
-    <section class="welcome-overlay {{ '' if access or advisor_preview else 'is-open' }}" id="welcomeOverlay" aria-labelledby="welcomeTitle" aria-modal="true" role="dialog">
-      <div class="welcome-card">
-        <div class="welcome-photo" aria-hidden="true"></div>
-        <div class="welcome-content">
-          <div class="welcome-brand-row"><div class="welcome-brand">GW <span>Groundwork</span></div>{% if access == 'guest' %}<button type="button" id="closeAccessButton" class="access-close">Close</button>{% endif %}</div>
-          <div class="eyebrow">NYC RESTAURANT LOCATION RESEARCH</div>
-          <h1 id="welcomeTitle">Find your place in New York.</h1>
-          <p>Shape your restaurant idea and explore locations across New York City.</p>
-          <div class="auth-switch" role="group" aria-label="Account Options"><button type="button" data-auth-mode="login">Log In</button><button type="button" data-auth-mode="signup">Sign Up</button></div>
-          <form id="authForm" method="post" action="{{ url_for('auth_action', action=auth_mode) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf }}" />
-            <label class="control-field"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="254" /></label>
-            <label class="control-field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" /></label>
-            <label class="control-field" id="confirmField" hidden><span>Confirm Password</span><input name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="128" /></label>
-            {% if auth_error %}<p class="form-error" role="alert">{{ auth_error }}</p>{% endif %}
-            <button class="primary-action auth-submit" type="submit">Log In</button>
-          </form>
-          <form method="post" action="{{ url_for('auth_action', action='guest') }}" class="guest-form"><input type="hidden" name="csrf_token" value="{{ csrf }}" /><button type="submit" class="quiet-action">Continue As Guest</button></form>
-        </div>
-      </div>
-    </section>
+    {% include "auth_entry.html" %}
 
-    <section class="brief-overlay {{ 'is-open' if access and not advisor_preview else '' }}" id="briefOverlay" aria-labelledby="briefTitle" aria-modal="true" role="dialog">
+    <section class="brief-overlay {{ 'is-open' if (access == 'guest' or onboarding_required) and not advisor_preview and auth_mode != 'settings' else '' }}" id="briefOverlay" aria-labelledby="briefTitle" aria-modal="true" role="dialog">
       <div class="brief-dialog">
         <div id="briefPhoto" class="brief-photo" aria-hidden="true"><div class="photo-caption">A better location starts with a clearer idea.</div></div>
-        <form class="brief-form" id="briefForm" novalidate>
+        <form class="brief-form" id="briefForm" inert novalidate>
           <div class="brief-heading">
-            <div><div class="eyebrow">CONCEPT STUDIO</div><h2 id="briefTitle">Define your restaurant</h2><p>Start with your idea. We’ll use your choices to compare areas and explore space scenarios.</p></div>
+            <div><div class="eyebrow">CONCEPT STUDIO</div><h2 id="briefTitle" tabindex="-1">Define your restaurant</h2><p>Start with your idea. We’ll use your choices to compare areas and explore space scenarios.</p></div>
           </div>
           <div class="brief-scroll">
             <p class="required-note">* Required</p>
@@ -674,7 +646,7 @@
     </section>
 
     <form id="logoutForm" method="post" action="{{ url_for('auth_action', action='logout') }}" hidden><input type="hidden" name="csrf_token" value="{{ csrf }}" /></form>
-    <script>window.GROUNDWORK_MENU_OWNER = {{ (email or 'guest')|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }}; window.GROUNDWORK_ASSESSMENT_MODE = {{ (assessment_mode|default('research'))|tojson }};</script>
+    <script>window.GROUNDWORK_MENU_OWNER = {{ (workspace_owner|default('guest', true))|tojson }}; window.GROUNDWORK_ACCESS = {{ access|tojson }}; window.GROUNDWORK_CSRF = {{ csrf|tojson }}; window.GROUNDWORK_SPATIAL_BACKEND = {{ (spatial_backend_enabled|default(false))|tojson }}; window.GROUNDWORK_ASSESSMENT_MODE = {{ (assessment_mode|default('research'))|tojson }};</script>
     <script src="{{ asset_url('vendor/maplibre/maplibre-gl.js') }}"></script>
     <script>window.GROUNDWORK_CHART_URL = {{ asset_url('vendor/chartjs/chart.umd.js')|tojson }};</script>
     <script src="{{ asset_url('js/runtime.js') }}"></script>
@@ -686,5 +658,6 @@
     <script src="{{ asset_url('js/business_workspace.js') }}"></script>
     <script src="{{ asset_url('js/entry.js') }}"></script>
     <script src="{{ asset_url('js/dashboard.js') }}"></script>
+    <script src="{{ asset_url('js/auth.js') }}"></script>
   </body>
 </html>

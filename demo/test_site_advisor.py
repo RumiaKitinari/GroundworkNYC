@@ -185,18 +185,14 @@ def test_decision_lab_routes_share_scope_and_guard_stale_dossiers(monkeypatch):
         inference.assert_not_called()
 
 
-def test_dashboard_access_snapshot_does_not_fill_ranks_with_missing_scores(monkeypatch, tmp_path):
+def test_dashboard_access_snapshot_does_not_fill_ranks_with_missing_scores(monkeypatch):
     import app as module
 
-    config = tmp_path / 'screening.json'
-    config.write_text('{}')
-    monkeypatch.setitem(module.app.config, 'SURVIVAL_CONFIG', str(config))
-    monkeypatch.setitem(module.app.config, 'ASSESSMENT_MODE', 'screening')
     monkeypatch.setattr(module, 'integrated_package', lambda: {'data_release': 'Example release', 'release_id': 'v1'})
     monkeypatch.setattr(module, 'rank_locations', lambda *args, **kwargs: (
         [{'id': 'scored', 'inverse_walkability': 75}, {'id': 'unscored', 'inverse_walkability': None}],
         {'ranking_mode': 'screening'}, {'status': 'available'}))
-    with module.app.test_request_context('/?sort_by=inverse_walkability'):
+    with module.app.test_request_context('/?sort_by=inverse_walkability&assessment_mode=screening'):
         result = module._dashboard(module.request.args, advisor_snapshot=True).get_json()
     assert [row['id'] for row in result['locations']] == ['scored']
 
@@ -601,3 +597,64 @@ def test_missing_release_has_a_clear_error():
         response = client.post('/api/site-brief', json={})
     assert response.status_code == 503
     assert 'published sample' in response.get_json()['error']
+
+
+@pytest.mark.parametrize("path", [
+    "/api/site-brief", "/api/site-brief/sample", "/api/site-brief/sample/scenario",
+    "/api/site-brief/scenario", "/api/site-brief/chat", "/api/site-brief/decision-lab",
+    "/api/site-brief/decision-lab/dossier",
+])
+@pytest.mark.parametrize(("body", "status"), [
+    (b"{", 400),
+    (b"[]", 400),
+    (b'{"extra":' + b"[" * 8 + b"0" + b"]" * 8 + b"}", 400),
+    (b'{"extra":' + b"[" * 2_000 + b"0" + b"]" * 2_000 + b"}", 400),
+    (b'{"extra":"' + b"x" * 10_000 + b'"}', 413),
+])
+def test_advisor_rejects_invalid_bodies_before_loading_data(path, body, status):
+    from app import app
+
+    with app.test_client() as client, patch("app.integrated_package") as load:
+        response = client.post(path, data=body, content_type="application/json")
+    assert response.status_code == status
+    assert response.is_json
+    load.assert_not_called()
+
+
+def test_advisor_limits_stream_without_a_content_length():
+    from app import app
+
+    with app.test_client() as client:
+        response = client.post("/api/site-brief/sample", data=b" " * 10_001,
+                               content_type="application/json",
+                               environ_overrides={"CONTENT_LENGTH": "", "wsgi.input_terminated": True})
+    assert response.status_code == 413
+    assert response.is_json
+
+
+def test_optional_wording_is_local_by_default_and_requires_production_opt_in(monkeypatch):
+    from app import app
+
+    monkeypatch.delenv("GROUNDWORK_ADVISOR_OLLAMA", raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+    path = "/api/site-brief/sample"
+    with app.test_client() as client, patch("site_advisor._request", side_effect=OSError()) as ollama:
+        token = client.post(path, json={}).get_json()["evidence_version"]
+        assert b"data-advisor-wording" in client.get("/?advisor=sample").data
+        payload = {"wording": True, "evidence_version": token}
+        for options in [
+            {"base_url": "https://dashboard.example"},
+            {"headers": {"X-Forwarded-For": "203.0.113.1"}},
+            {"headers": {"Origin": "https://dashboard.example"}},
+            {"environ_overrides": {"REMOTE_ADDR": "203.0.113.1"}},
+        ]:
+            assert client.post(path, json=payload, **options).status_code == 403
+        monkeypatch.setenv("APP_ENV", "production")
+        assert client.post(path, json=payload).status_code == 403
+        assert b"data-advisor-wording" not in client.get("/?advisor=sample").data
+        assert client.post(path, json={}).status_code == 200
+        ollama.assert_not_called()
+
+        monkeypatch.setenv("GROUNDWORK_ADVISOR_OLLAMA", "1")
+        assert client.post(path, json=payload).status_code == 200
+        ollama.assert_called_once()

@@ -7,17 +7,22 @@ from unittest.mock import patch
 
 import app
 from research_pipeline import ROOT, digest
-from survival_inference import DEFAULT_CONFIG, model_state
+from survival_inference import PACKAGED_CONFIG, model_state
 
 
 class LocalTwoStageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.config = DEFAULT_CONFIG
+        cls.config = PACKAGED_CONFIG
         if not cls.config.is_file() or 'research_bundle' not in json.loads(cls.config.read_text()):
             raise unittest.SkipTest('Requires the explicitly connected local research bundle')
         cls.client = app.app.test_client()
         cls.query = '/api/dashboard?profile=restaurant&service_style=casual&cuisine=korean&rent_cap=18000&price_mode=exact'
+
+    def setUp(self):
+        active = patch.dict(app.app.config, SURVIVAL_CONFIG=str(self.config))
+        active.start()
+        self.addCleanup(active.stop)
 
     def response(self, extra='&average_check=35'):
         response = self.client.get(self.query + extra)
@@ -31,7 +36,7 @@ class LocalTwoStageTests(unittest.TestCase):
         self.assertEqual(status['ranking_mode'], 'survival_cuisine_gap')
         self.assertEqual(status['source_type'], 'audited_archive_proxy_aft')
         self.assertFalse(status['verified_business_survival'])
-        self.assertFalse(data['customer_access_model']['ranking_changed'])
+        self.assertFalse(data['customer_access_model'].get('ranking_changed', False))
         self.assertEqual(data['scoring']['weights'], {'survival': .6, 'cuisine_gap': .4})
         self.assertEqual(self.client.get('/api/models/survival').json['ranking_mode'], 'survival_cuisine_gap')
 

@@ -26,6 +26,17 @@ PROFILES = {
 ROUTING_KEYS = ("walking_meters_per_minute", "max_walk_minutes", "max_snap_meters")
 
 
+def routing_geometry_matches(current, previous, columns):
+    """Routes depend on ordered identities/coordinates, independently of demand fields."""
+    try:
+        pd.testing.assert_frame_equal(current[list(columns)].reset_index(drop=True),
+                                      previous[list(columns)].reset_index(drop=True),
+                                      check_dtype=False, check_exact=True)
+        return True
+    except (AssertionError, KeyError):
+        return False
+
+
 def build(master_path, listing_path, network_path, output, config_path=CONFIG_PATH, reuse=None):
     output = Path(output)
     if output.exists():
@@ -43,8 +54,15 @@ def build(master_path, listing_path, network_path, output, config_path=CONFIG_PA
     if reuse:
         reuse = Path(reuse)
         old = json.loads((reuse / "manifest.json").read_text())
-        if any(sources[key]["sha256"] != old["sources"][key]["sha256"] for key in ("master", "listings", "network")):
-            raise ValueError("Cached routes do not match pinned input hashes")
+        if sources['network']['sha256'] != old['sources']['network']['sha256']:
+            raise ValueError('Cached routes do not match the network hash')
+        for key, frame, columns in [
+                ('master', origins, ('geoid', 'centroid_latitude', 'centroid_longitude')),
+                ('listings', candidates, ('property_id', 'geoid', 'latitude', 'longitude'))]:
+            if sources[key]['sha256'] != old['sources'][key]['sha256']:
+                previous = pd.read_csv(old['sources'][key]['path'], dtype={'geoid': str, 'property_id': str})
+                if not routing_geometry_matches(frame, previous, columns):
+                    raise ValueError('Cached routes do not match ordered routing geometry')
         if any(config[key] != old["config"][key] for key in ROUTING_KEYS):
             raise ValueError("Cached routes do not match routing configuration")
         if file_hash(reuse / "routes.npz") != old["artifacts"]["routes.npz"]:

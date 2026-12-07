@@ -59,7 +59,7 @@ def build_evidence(dashboard, saved_ids=()):
         benchmark = (rent.get("by_geoid") or {}).get(row.get("geoid", row["id"])) or {}
         facts = []
 
-        def add(key, label, value, basis, unit="", digits=0, source=None):
+        def add(key, label, value, basis, unit="", digits=0, source=None, *, facts=facts):
             formatted = _number(value, digits)
             if key == "income" and formatted is not None:
                 formatted = "250,000+" if value == 250001 else formatted if value >= 0 else None
@@ -142,7 +142,7 @@ def _request(path, payload=None, timeout=15):
             raise ValueError("Ollama response exceeds the brief limit")
         result = json.loads(content)
         if not isinstance(result, dict):
-            raise ValueError("Invalid Ollama response")
+            raise TypeError("Invalid Ollama response")
         return result
 
 

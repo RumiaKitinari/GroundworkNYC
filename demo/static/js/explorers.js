@@ -13,7 +13,7 @@ const explorerCompetitionCache = new Map();
 const competitionResolved = new Map();
 let competitionRenderId = 0;
 let competitionBreakdownOpen = false;
-let competitionComparisonOpen = true;
+let competitionComparisonOpen = false;
 let competitionFilter = "all";
 let competitionQuery = "";
 let competitionVisible = 10;
@@ -29,7 +29,7 @@ let explorerContext = "";
 let explorerOwner;
 
 function persistDashboardView() {
-  const value = {profileComparisonId, profileExpanded, transitExpanded, competitionFilter,
+  const value = {profileComparisonId, profileExpanded, transitExpanded,
     competitionBreakdownOpen, competitionComparisonOpen, storefrontArea, storefrontVacancy};
   try { localStorage.setItem(`groundwork-explorer-view:${accountOwner || "guest"}`,JSON.stringify(value)); } catch { /* View preferences are optional. */ }
 }
@@ -49,6 +49,10 @@ function renderTeamExplorers() {
     explorerOwner=accountOwner;
     const saved=storedObject(`groundwork-explorer-view:${accountOwner || "guest"}`) || {};
     if (typeof saved.profileComparisonId === "string" && /^\d{11}$/.test(saved.profileComparisonId)) profileComparisonId=saved.profileComparisonId;
+    if (typeof saved.competitionComparisonOpen === "boolean") competitionComparisonOpen = saved.competitionComparisonOpen;
+    if (typeof saved.competitionBreakdownOpen === "boolean") competitionBreakdownOpen = saved.competitionBreakdownOpen;
+    if (["all", "selected", "Bronx", "Brooklyn", "Manhattan", "Queens", "Staten Island"].includes(saved.storefrontArea)) storefrontArea = saved.storefrontArea;
+    if (["all", "dec31", "jun30", "reported_vacant", "reported_not_vacant", "unknown"].includes(saved.storefrontVacancy)) storefrontVacancy = saved.storefrontVacancy;
     for (const [key,value] of Object.entries(saved.profileExpanded || {})) if (key in profileExpanded && typeof value === "boolean") profileExpanded[key]=value;
     for (const [key,value] of Object.entries(saved.transitExpanded || {})) if (key in transitExpanded && typeof value === "boolean") transitExpanded[key]=value;
   }
@@ -64,7 +68,8 @@ function renderTeamExplorers() {
     if (document.querySelector("#transitDetails").open) renderTransitActivity();
   }
   if (activeView === "whitespace") {
-    renderWhitespace(); profileAreas().then(renderCompetitionExplorer,renderCompetitionExplorer);
+    renderWhitespace();
+    renderCompetitionExplorer();
   }
   if (activeView === "lease" && document.querySelector("#storefrontResearch").open) renderStorefrontExplorer();
 }
@@ -95,7 +100,11 @@ function profileAreas() {
   if (!profileAreasPromise) {
     profileAreasPromise = fetch("/api/areas")
       .then(response => {if (!response.ok) throw new Error("Area list unavailable"); return response.json();})
-      .then(result => {profileAreasResolved = result.areas; return result.areas;})
+      .then(result => {
+        const byName = new Intl.Collator("en", {numeric: true});
+        profileAreasResolved = result.areas.sort((a, b) => byName.compare(a.borough, b.borough) || byName.compare(a.name, b.name));
+        return profileAreasResolved;
+      })
       .catch(error => {profileAreasPromise = null; throw error;});
   }
   return profileAreasPromise;
@@ -152,7 +161,7 @@ function cuisineOpportunityExplanation(location) {
 
 async function renderResidentWorkerProfile() {
   const target = document.querySelector("#residentWorkerProfile");
-    if (!target || !dashboard || activeView !== "scorecard") return;
+  if (!target || !dashboard || activeView !== "scorecard") return;
   const geoid = selectedLocation().id;
   if (profileComparisonId === geoid) profileComparisonId = "";
   const comparison = profileComparisonId;
@@ -164,10 +173,9 @@ async function renderResidentWorkerProfile() {
       profileAreas(), areaProfile(geoid), comparison ? areaProfile(comparison) : Promise.resolve(null),
     ]);
     if (renderId !== profileRenderId || activeView !== "scorecard" || selectedLocation().id !== geoid) return;
-    const options = [...areas].sort((a, b) => a.borough.localeCompare(b.borough) || a.name.localeCompare(b.name));
     target.innerHTML = `<div class="rw-heading"><div><h3>Resident and Worker Profile</h3><p>Recorded residents and workplace jobs are separate measures, not customer or revenue predictions.</p></div>
       <label for="rwCompareArea">Compare with another tract<select id="rwCompareArea"><option value="">Select a second area</option>
-        ${options.filter(row => row.geoid !== geoid).map(row => `<option value="${row.geoid}" ${row.geoid === comparison ? "selected" : ""}>${escapeHtml(row.borough)} · ${escapeHtml(row.name)}</option>`).join("")}
+        ${areas.filter(row => row.geoid !== geoid).map(row => `<option value="${row.geoid}" ${row.geoid === comparison ? "selected" : ""}>${escapeHtml(row.borough)} · ${escapeHtml(row.name)}</option>`).join("")}
       </select></label></div>
       <div class="rw-area-names"><div><span>Selected area</span><strong>${escapeHtml(first.name)}</strong><small>${escapeHtml(first.borough)} · 2020 census tract</small></div>
       ${second ? `<div><span>Comparison area</span><strong>${escapeHtml(second.name)}</strong><small>${escapeHtml(second.borough)} · 2020 census tract</small></div>` : ""}</div>
@@ -280,7 +288,7 @@ function competitionSummary(market, comparison) {
   const card = (data, label) => `<div class="competition-area-card">
     <span>${label} · ${escapeHtml(data.borough)}</span><h4>${escapeHtml(data.tract_name)}</h4>
     <div><strong>${data.tract_restaurant_count.toLocaleString("en-US")}</strong><small>Recorded establishments</small></div>
-    ${data.cuisine_supported ? `<p>My Cuisine: <strong>${data.same_cuisine_count.toLocaleString("en-US")}</strong>
+    ${data.cuisine_supported ? `<p><strong>${data.same_cuisine_count.toLocaleString("en-US")} matching your cuisine</strong> ·
       <span>${data.tract_restaurant_count ? `${competitionShare(data.same_cuisine_count, data.tract_restaurant_count)} of all recorded establishments` : "Share unavailable (zero establishments)"}</span></p>` : ""}
   </div>`;
   if (!comparison) return `<div class="competition-area-cards">${card(market, "Selected area")}</div>`;
@@ -292,7 +300,7 @@ function competitionSummary(market, comparison) {
   const cell = (count, total) => `<strong>${count.toLocaleString("en-US")}</strong><small>${competitionShare(count, total)}</small>`;
   return `<div class="competition-area-cards">${card(market, "Selected area")}${card(comparison, "Comparison area")}</div>
     <details class="competition-comparison" ${competitionComparisonOpen ? "open" : ""}><summary>Cuisine comparison <span>${cuisines.length} classifications</span></summary>
-      <p>Shares use each tract's full active, CAMIS-deduplicated establishment total before list filters or search.</p>
+      <p>Each percentage uses the total number of recorded restaurants in that tract. Multiple inspections of the same restaurant count once.</p>
       <div class="competition-comparison-scroll"><table><thead><tr><th scope="col">Cuisine</th>
         <th scope="col">${escapeHtml(market.tract_name)}</th><th scope="col">${escapeHtml(comparison.tract_name)}</th></tr></thead>
         <tbody>${cuisines.length ? cuisines.map(label => `<tr><th scope="row">${escapeHtml(label)}</th>
@@ -325,7 +333,7 @@ function drawCompetitionRows(target, market) {
   const selectedCuisine = competitionFilter.startsWith("cuisine:") ? competitionFilter.slice("cuisine:".length) : "";
   target.querySelector("#competitionActiveFilter").textContent = selectedCuisine ? `Filtering list: ${selectedCuisine}` :
     competitionFilter === "mine" ? "Filtering list: My Cuisine" : "Filtering list: All Cuisines";
-  target.querySelector("#competitionClearFilter").hidden = !selectedCuisine;
+  target.querySelector("#competitionClearFilter").hidden = competitionFilter === "all" && !competitionQuery;
   persistDashboardView();
 }
 
@@ -338,12 +346,12 @@ function paintCompetitionExplorer(target, market, comparison) {
   target.innerHTML = `
     <div class="competition-heading">
       <div><button type="button" id="competitionBack">← Market Profile</button><h3>Restaurant competition</h3><p>Understand the cuisine mix and recorded restaurants in this location. Records do not guarantee current operation.</p></div>
-      <label>Compare Area<select id="competitionCompareArea"><option value="">No Comparison</option>${(profileAreasResolved || []).filter(row=>row.geoid!==market.geoid).map(row=>`<option value="${row.geoid}" ${row.geoid===profileComparisonId ? "selected" : ""}>${escapeHtml(row.name)} · ${escapeHtml(row.borough)}</option>`).join("")}</select></label>
+      <label>Compare area<select id="competitionCompareArea" ${profileAreasResolved ? "" : "disabled"}><option value="">${profileAreasResolved ? "No comparison" : "Area list unavailable"}</option>${(profileAreasResolved || []).filter(row=>row.geoid!==market.geoid).map(row=>`<option value="${row.geoid}" ${row.geoid===profileComparisonId ? "selected" : ""}>${escapeHtml(row.name)} · ${escapeHtml(row.borough)}</option>`).join("")}</select></label>
     </div>
     <p class="competition-source">${escapeHtml(market.source)} · Latest Inspection: ${escapeHtml(market.latest_inspection_date || "Unavailable")}</p>
     ${competitionSummary(market, comparison)}
     ${supportNote}
-    <section class="competition-top"><h4>Most represented cuisines</h4><div class="competition-top-bars">${market.cuisine_counts.slice(0,5).map(item => `<button type="button" class="competition-bar" data-competition-cuisine="${escapeHtml(item.cuisine)}" aria-pressed="false"><span class="competition-bar-label"><span>${escapeHtml(item.cuisine)}</span><strong>${item.count.toLocaleString("en-US")} · ${competitionShare(item.count, market.tract_restaurant_count)}</strong></span><span class="competition-bar-track"><span style="width:${item.count / topCount * 100}%"></span></span></button>`).join("")}</div></section>
+    <section class="competition-top" ${market.cuisine_counts.length ? "" : "hidden"}><h4>Most represented cuisines</h4><div class="competition-top-bars">${market.cuisine_counts.slice(0,5).map(item => `<button type="button" class="competition-bar" data-competition-cuisine="${escapeHtml(item.cuisine)}" aria-pressed="false"><span class="competition-bar-label"><span>${escapeHtml(item.cuisine)}</span><strong>${item.count.toLocaleString("en-US")} · ${competitionShare(item.count, market.tract_restaurant_count)}</strong></span><span class="competition-bar-track"><span style="width:${item.count / topCount * 100}%"></span></span></button>`).join("")}</div></section>
     <div class="competition-content">
       <details class="competition-breakdown" ${competitionBreakdownOpen ? "open" : ""}><summary>Cuisine breakdown <span>${market.cuisine_counts.length} classifications</span></summary>
         <div class="competition-bars">${market.cuisine_counts.length ? market.cuisine_counts.map(item => `
@@ -358,7 +366,7 @@ function paintCompetitionExplorer(target, market, comparison) {
           <button type="button" data-competition-filter="all">All Cuisines</button>
           <button type="button" data-competition-filter="mine" ${market.cuisine_supported ? "" : "disabled"}>My Cuisine${market.cuisine_supported ? ` (${market.same_cuisine_count})` : ""}</button>
         </div><label>Search restaurants<input id="competitionSearch" type="search" placeholder="Name, cuisine, or address" value="${escapeHtml(competitionQuery)}" /></label></div>
-        <div class="competition-filter-state"><span id="competitionActiveFilter"></span><button type="button" id="competitionClearFilter" hidden>Clear cuisine filter</button></div>
+        <div class="competition-filter-state"><span id="competitionActiveFilter"></span><button type="button" id="competitionClearFilter" hidden>Clear filters</button></div>
         <div class="competition-results" id="competitionResultCount" role="status"></div>
         <div class="competition-table" role="table" aria-label="Recorded restaurants"><div class="competition-row competition-row-head" role="row"><strong role="columnheader">Restaurant</strong><strong role="columnheader">Cuisine</strong><strong role="columnheader">Address</strong></div><div id="competitionRows"></div></div>
         <button class="competition-more" id="competitionMore" type="button">Show More</button>
@@ -382,8 +390,11 @@ function paintCompetitionExplorer(target, market, comparison) {
   }));
   target.querySelector("#competitionClearFilter").addEventListener("click", () => {
     competitionFilter = "all";
+    competitionQuery = "";
+    target.querySelector("#competitionSearch").value = "";
     competitionVisible = 10;
     drawCompetitionRows(target, market);
+    target.querySelector("#competitionSearch").focus();
   });
   target.querySelector("#competitionSearch").addEventListener("input", event => {
     competitionQuery = event.target.value;
@@ -430,6 +441,7 @@ async function renderCompetitionExplorer() {
   try {
     const [market, comparison] = await Promise.all([
       loadCompetitionData(geoid, cuisine), comparisonId ? loadCompetitionData(comparisonId, cuisine) : Promise.resolve(null),
+      profileAreas().catch(() => null),
     ]);
     if (renderId !== competitionRenderId || !target.isConnected || selectedLocation().id !== geoid ||
         profileComparisonId !== comparisonId || activeView !== "whitespace") return;
@@ -472,6 +484,7 @@ function drawStorefrontRows(target) {
     </article>`).join("") :
       '<div class="storefront-empty">No registry records match these filters or search.</div>';
   target.querySelector("#storefrontMore").hidden = shown.length >= rows.length;
+  target.querySelector("#clearStorefrontFilters").hidden = storefrontArea === "all" && storefrontVacancy === "all" && !storefrontQuery;
   persistDashboardView();
 }
 
@@ -486,7 +499,7 @@ function paintStorefrontExplorer(target) {
       <label>Reported vacancy<select id="storefrontVacancy"><option value="all">All registry records</option><option value="reported_vacant">Reported Vacant</option><option value="reported_not_vacant">Reported Not Vacant</option>
         <option value="dec31">Vacant on Dec 31</option><option value="jun30">Vacant on Jun 30 or sale date</option><option value="unknown">Unknown status</option></select></label>
       <label>Search address or activity<input id="storefrontSearch" type="search" placeholder="Address or reported activity" value="${escapeHtml(storefrontQuery)}" /></label>
-    </div><div class="storefront-count" id="storefrontCount" role="status"></div></div>
+    </div><div class="storefront-result-tools"><div class="storefront-count" id="storefrontCount" role="status"></div><button type="button" id="clearStorefrontFilters">Clear filters</button></div></div>
     <div class="storefront-row-head"><span>Address</span><span>Reported Status</span><span>Reported Activity</span><span class="sr-only">Details</span></div>
     <div class="storefront-rows" id="storefrontRows"></div>
     <button type="button" class="storefront-more" id="storefrontMore">Show More</button>`;
@@ -495,6 +508,13 @@ function paintStorefrontExplorer(target) {
   target.querySelector("#storefrontArea").addEventListener("change", event => {storefrontArea = event.target.value; storefrontVisible = 12; drawStorefrontRows(target);});
   target.querySelector("#storefrontVacancy").addEventListener("change", event => {storefrontVacancy = event.target.value; storefrontVisible = 12; drawStorefrontRows(target);});
   target.querySelector("#storefrontSearch").addEventListener("input", event => {storefrontQuery = event.target.value; storefrontVisible = 12; drawStorefrontRows(target);});
+  target.querySelector("#clearStorefrontFilters").addEventListener("click", () => {
+    storefrontArea = storefrontVacancy = "all";
+    storefrontQuery = "";
+    storefrontVisible = 12;
+    paintStorefrontExplorer(target);
+    target.querySelector("#storefrontArea").focus();
+  });
   target.querySelector("#storefrontMore").addEventListener("click", () => {storefrontVisible += 12; drawStorefrontRows(target);});
   drawStorefrontRows(target);
 }

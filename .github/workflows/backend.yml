@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: '22'
       - run: pip install -r backend/requirements-dev.txt
-      - run: ruff check backend && node --check demo/static/js/dashboard.js
+      - run: ruff check backend && node --check demo/static/js/dashboard.js && node --check demo/static/js/auth.js
       - run: node --test backend/tests/frontend_*.test.cjs
       - run: pytest -q
         working-directory: backend
@@ -38,6 +38,8 @@ jobs:
           demo/test_advisor_chat.py demo/test_site_advisor.py demo/test_decision_lab.py
           demo/test_web_performance.py demo/test_entry.py
           demo/test_model_base_cases.py demo/test_evidence_policy.py
+          demo/test_atharv_model.py
+          demo/test_workspace_planning.py
         env:
           PYTHONPATH: demo
       - run: npm ci --prefix backend/browser

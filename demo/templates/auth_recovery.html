@@ -1,0 +1,21 @@
+<form class="auth-profile" method="post" action="{{ url_for('auth_action', action='reset' if auth_mode == 'reset' else ('verify' if auth_mode == 'verify' and verification_token|default(false) else ('resend' if auth_mode == 'verify' else 'forgot'))) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+  {% if auth_mode == 'reset' %}
+    <input type="hidden" name="token" value="{{ reset_token }}" />
+    <label><span>New password</span><input name="password" type="password" autocomplete="new-password" required minlength="{{ password_min_length }}" maxlength="38" aria-describedby="resetPasswordHint" /></label>
+    <small id="resetPasswordHint">Use {{ password_min_length }} to 38 characters.</small>
+    <label><span>Confirm new password</span><input name="confirmation" type="password" autocomplete="new-password" required minlength="{{ password_min_length }}" maxlength="38" /></label>
+    <button type="submit" class="auth-primary">Save new password</button>
+  {% elif auth_mode == 'verify' and verification_token|default(false) %}
+    <input type="hidden" name="token" value="{{ verification_token }}" />
+    <p>Confirm your email address, then sign in to Groundwork.</p>
+    <button type="submit" class="auth-primary">Verify email</button>
+  {% else %}
+    <label><span>Email address</span><input name="email" type="email" autocomplete="email" value="{{ auth_email|default('') }}" required maxlength="254" /></label>
+    {% if auth_mode == 'verify' %}
+      <label><span>Password</span><input name="password" type="password" autocomplete="current-password" maxlength="128" required /></label>
+    {% endif %}
+    <button type="submit" class="auth-primary" data-cooldown="{{ resend_after|default(0) }}">{{ 'Resend verification email' if auth_mode == 'verify' else 'Send reset link' }}</button>
+  {% endif %}
+</form>
+<a class="auth-link auth-recovery-link" href="{{ url_for('index') }}">Back to sign in</a>
