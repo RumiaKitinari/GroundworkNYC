@@ -23,7 +23,7 @@ cd GroundworkNYC
 python3.12 start_groundwork.py
 ```
 
-For a downloaded ZIP, extract it and run `python3.12 start_groundwork.py` from its root. On Windows use `py -3.12 start_groundwork.py`. Python 3.12 is recommended; 3.13 and 3.14 are also accepted. Initial setup needs internet access to install Python dependencies.
+For a downloaded ZIP, extract it and run `python3.12 start_groundwork.py` from its root. On Windows use `py -3.12 start_groundwork.py`. Use Python 3.12 (recommended) or 3.14, the verified runtime versions. Initial setup needs internet access to install Python dependencies.
 
 The launcher verifies and installs the bundled model, full integrated NYC snapshot, walking graph, local map tiles, customer-access caches, recipes, price references, subway profiles and concept images. It creates `.venv` and starts the full dashboard at [localhost:5001](http://localhost:5001). Continue as a guest to use the tools without an account. Existing files that differ from the snapshot are preserved and reported.
 

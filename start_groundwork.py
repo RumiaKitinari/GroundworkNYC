@@ -17,8 +17,8 @@ def main():
     parser.add_argument('--check', action='store_true', help='Verify the native model and installed dashboard features, then exit')
     parser.add_argument('--no-install', action='store_true', help='Use the current Python environment instead of creating .venv')
     args = parser.parse_args()
-    if not (3, 12) <= sys.version_info[:2] < (3, 15):
-        parser.error('Use Python 3.12, 3.13, or 3.14; Python 3.12 is recommended.')
+    if sys.version_info[:2] not in {(3, 12), (3, 14)}:
+        parser.error('Use a verified Python version: 3.12 (recommended) or 3.14.')
     if not 1 <= args.port <= 65535:
         parser.error('Port must be in 1-65535')
     manifest = install()
@@ -51,5 +51,7 @@ def main():
 if __name__ == '__main__':
     try:
         main()
+    except KeyboardInterrupt:
+        print('\nGroundwork stopped.')
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error
