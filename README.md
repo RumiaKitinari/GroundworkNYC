@@ -1,45 +1,85 @@
 # Groundwork NYC
 
-Groundwork NYC helps restaurant operators decide where to look for a space and what it would take to operate there. Start with a concept, cuisine and budget, compare New York City neighborhoods, then carry a shortlist into menu pricing and cash planning.
+**Restaurant location analysis and business planning for New York City.**
 
-![Groundwork location search for an Italian bistro, with a map of spaces and the selected area's score](docs/screenshots/explore.webp)
+Groundwork NYC brings public neighborhood data, restaurant competition, property context, menu costing and operating scenarios into one application. Operators can move from a restaurant concept to a location shortlist, inspect the evidence behind each recommendation, and evaluate the costs of opening there.
 
-## Explore and plan
+![Location search with an interactive NYC map, ranked property scenarios and selected-location details](docs/screenshots/explore.webp)
 
-- **Location search** ranks areas and property scenarios against the restaurant brief. Switch between streets, aerial imagery and 3D buildings, or use heatmaps to examine a single scoring metric.
-- **Market Profile, Customer Access and Competition** explain the evidence behind a recommendation, including resident and worker characteristics, walking access and nearby restaurants. Save locations for side-by-side comparison.
-- **Properties and planning** connect spaces to menu costs, guest spend, break-even volume and monthly cash balances. Save operating scenarios and export a location brief or planning tables.
-- **Site Advisor and Decision Lab** answer neighborhood questions, compare scenarios and show how assumptions affect the results. The [Advisor guide](demo/SITE_ADVISOR.md) explains the published sample and live-data modes.
+## Product
 
-![Market Profile for a Tribeca tract showing its location score, comparison range and strongest factors](docs/screenshots/market.webp)
+- **Explore:** Search across all five boroughs or focus on one borough. Compare ranked areas and property scenarios, inspect heatmaps, and switch between street, aerial and 3D map views.
+- **Analyze:** Review population, employment, income, transit, walking access, cuisine composition and source coverage for a selected location.
+- **Compare:** Save locations and examine their scores, constraints and supporting evidence side by side.
+- **Plan:** Build a menu, calculate ingredient costs, test prices, and evaluate operating expenses, capacity, break-even volume and cash scenarios.
+- **Report and Advisor:** Export a location brief, ask supported questions about the available evidence, and compare alternative scenarios.
 
-## Run locally
+![Market Profile showing the selected area's relative score, comparison distribution and contributing factors](docs/screenshots/market.webp)
 
-Use Python 3.11. From the repository root:
+## Run Locally
+
+The complete runnable distribution is on the [`finalized-groundwork-otis` branch](https://github.com/RumiaKitinari/GroundworkNYC/tree/finalized-groundwork-otis). Use that branch for the installation, models and planning tools described below.
+
+**Requirements:** Python 3.12 (recommended) or 3.14, and internet access for initial dependency installation. Docker and PostgreSQL are not required for the standard dashboard.
 
 ```sh
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r demo/requirements.txt -r codes/requirements-access.txt
-.venv/bin/python -m flask --app demo/app.py run --host 127.0.0.1 --port 5001 --no-reload
+git clone --branch finalized-groundwork-otis --single-branch https://github.com/RumiaKitinari/GroundworkNYC.git
+cd GroundworkNYC
+python3.12 start_groundwork.py
 ```
 
-Open [Groundwork on localhost](http://localhost:5001). For a first look without the team dataset, open the [published Site Advisor sample](http://localhost:5001/?advisor=sample) and continue as a guest.
+A downloaded source ZIP also works: extract the complete branch, including `release_assets/`, and run the launcher from the project root. On Windows, use `py -3.12 start_groundwork.py`.
 
-For the full dashboard, place the integrated release at `data/integrated/current` or set `GROUNDWORK_DATA_DIR` to its directory before starting Flask. The Streets map also uses the local NYC tile package. Aerial imagery and 3D styles require network access. See the [data setup guide](demo/OTIS_LOCAL_SETUP.md) for the expected files.
+The launcher verifies and installs the bundled data and model, creates `.venv`, installs dependencies, and starts the dashboard at **http://127.0.0.1:5001**. Select **Continue as guest** and create a restaurant brief to begin. Guest work is stored in the browser; account services require the configured Firebase provider.
 
-Create a restaurant brief to populate Explore. Guest work stays in the browser. Sign in to save concepts and plans to an account, or import guest work when prompted.
+```sh
+# Verify the installed release without starting a persistent server.
+python3.12 start_groundwork.py --check
 
-## Architecture
+# Use another port when 5001 is occupied.
+python3.12 start_groundwork.py --port 5003
+```
 
-| Component | Responsibility |
+The complete runtime bundle is approximately 277 MiB compressed and 632 MiB installed. It includes integrated tables, model artifacts, a walking graph, local map tiles, recipe data and price references. Aerial imagery, external map styles and account-provider services require their respective network access and configuration. The [runtime bundle guide](https://github.com/RumiaKitinari/GroundworkNYC/blob/finalized-groundwork-otis/release_assets/README.md) describes its contents and attribution.
+
+## Menu and Operating Scenarios
+
+Menu Studio combines dish ideas, a searchable recipe library, ingredient costing, portion yields and target food-cost pricing. Operators can assemble a menu and carry a per-guest basket into financial planning.
+
+![Menu Studio with illustrative Italian dishes, entered prices and ingredient costs](docs/screenshots/menu.webp)
+
+The economics workspace calculates revenue, costs, break-even guests and operating scenarios from user-entered assumptions. Optional inputs include staffing, delivery fees, payment processing, seating capacity and startup cash. These calculations are planning scenarios, not forecasts of local sales or customer demand.
+
+![Economics workspace showing operating assumptions, break-even guests and a revenue-and-cost chart](docs/screenshots/economics.webp)
+
+Screenshots show demonstration inputs. Synthetic spaces and illustrative menu prices are not verified listings or market-price recommendations.
+
+## Technical Summary
+
+| Layer | Implementation |
 | --- | --- |
-| Flask and SQLite | Serve the dashboard and analysis endpoints, validate account sessions and store versioned workspaces. |
-| MapLibre GL JS and Chart.js | Render the interactive map, market comparisons and planning charts. |
-| Firebase Authentication | Handles email verification, recovery and Google sign-in. Flask checks Firebase identity and verification status before opening a workspace. Ownership follows the Firebase UID. |
-| Optional spatial backend | FastAPI, PostGIS and Redis support spatial queries and cached tiles. See the [backend guide](backend/README.md). |
+| Interface | JavaScript, MapLibre GL JS, Chart.js, HTML and CSS |
+| Application | Flask, validated JSON APIs and SQLite workspaces |
+| Identity | Firebase Authentication with server-side account validation |
+| Data | Versioned public-source ingestion, geographic joins, feature engineering and release validation |
+| Ranking | XGBoost archive-persistence model combined with a price-free cuisine-gap score |
+| Spatial services | Optional FastAPI, PostgreSQL/PostGIS and Redis |
+| Advisor | Deterministic evidence and scenario tools; optional constrained local Ollama wording |
 
-Google sign-in requires the Google provider to be enabled in the configured Firebase project. Users with a password account can link Google from Workspace Settings. The [release guide](demo/RELEASE.md) covers HTTPS deployment, persistent storage and backups.
+## Models and Evidence
 
-## Interpreting the results
+The expanded dataset contains **2,327 census tracts and 249 columns**. The selected model uses **50 inputs**, not every master-table column. The default research ranking combines archive-persistence percentiles and cuisine-gap scores with fixed **60/40 weights**. Separate screening and walking-access paths retain their own definitions.
 
-Scores are relative screening measures. They help narrow a search but do not predict sales or establish a restaurant’s likelihood of success. Property records include sourced leads and synthetic scenarios. Confirm availability, permitted use, pricing and lease terms independently. Financial projections depend on the operator’s inputs. See the [property data guide](demo/PROPERTY_DATA.md) for provenance and coverage.
+The original neighborhood-grouped evaluation obtained a **C-index of 0.5592**, with a conditional 95% neighborhood-bootstrap interval of **[0.5435, 0.5729]**. This measures archive persistence, not independently verified permanent closure. Evaluation limitations, feature timing and the distinction between area scores and property matches are documented in the [models and data guide](docs/MODELS_AND_DATA.md).
+
+Property inventory includes synthetic scenarios, source-reported leads and registry research records. Availability, permitted use, prices and lease terms require independent confirmation. Scores support relative location screening; they do not establish a restaurant's likelihood of success or profitability.
+
+## Documentation
+
+- [Architecture and development](docs/ARCHITECTURE.md): Request flow, storage, code organization, tests and optional spatial services.
+- [Models and data](docs/MODELS_AND_DATA.md): Ranking logic, evaluation, source provenance, refresh workflow and limitations.
+- [Deployment](demo/RELEASE.md): HTTPS configuration, persistent storage, provider setup and backups.
+
+## Team
+
+Otis Murray, Atharv Madne, Jashkaran Singh, Jason Zheng, Joseph Easterday and Mayank Futnani Arupula.
