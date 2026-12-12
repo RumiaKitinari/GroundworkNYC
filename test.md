@@ -1,5 +1,5 @@
 ### Contents
-Test: [[#Header 2]]
+Test: [Header 2](#Header 2)
 
 ### Header 1
 
