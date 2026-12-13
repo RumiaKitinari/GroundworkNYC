@@ -92,6 +92,7 @@ The calculated Ground Score supports a relative location screening; it is not in
 - [Architecture and development](docs/ARCHITECTURE.md): Request flow, storage, code organization, tests and optional spatial services.
 - [Models and data](docs/MODELS_AND_DATA.md): Ranking logic, evaluation, source provenance, refresh workflow and limitations.
 - [Deployment](demo/RELEASE.md): HTTPS configuration, persistent storage, provider setup and backups.
+- [Privacy Policy](PRIVACY_POLICY.md): Privacy policy for this application
 
 ## Team
 
