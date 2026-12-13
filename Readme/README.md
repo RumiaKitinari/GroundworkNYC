@@ -1,6 +1,6 @@
 # Research Pipeline
 
-Groundwork's research code builds restaurant labels, cuisine-similarity inputs, H3 competition surfaces, archive-observation intervals and model evaluations. The complete application is installed through the [project launcher](../README.md#run-locally); rebuilding research artifacts is not required to use the dashboard.
+Groundwork NYC's research code evaluates restaurant gap via a model evaluation given restaurant labels, cuisine-similarity inputs, H3 competition surfaces, archive-observation intervals. 
 
 ## Pipeline Components
 
@@ -15,12 +15,18 @@ Groundwork's research code builds restaurant labels, cuisine-similarity inputs, 
 | `codes/recommend.py` | Eligible-property ranking with model and feature provenance |
 | `scripts/evaluate_atharv_experiments.py` | Supplied-model checks and nested procedure comparisons |
 
-Paths and commands refer to the repository root of the [`finalized-groundwork-otis` distribution](https://github.com/RumiaKitinari/GroundworkNYC/tree/finalized-groundwork-otis). Inspect available orchestration stages without running them:
+Paths and commands can be found in: [`finalized-groundwork-otis` distribution](https://github.com/RumiaKitinari/GroundworkNYC/tree/finalized-groundwork-otis). 
+
+To verify the pipeline’s successful instantiation, run the following script:
 
 ```sh
 .venv/bin/python codes/run_all.py --list
 ```
 
-The selected dashboard model is the supplied 50-input native archive-persistence baseline. The guarded temporal trainer is a separate research path, not an automatic reproduction of that supplied model. Reproducing an evaluation requires its original inputs, source dates, split definitions, settings and artifact hashes. Running a current-source pipeline does not reconstruct historical information availability.
+The Ground Score (restaurant gap) model is sourced from the supplied 50-input native archive-persistence baseline. 
 
-The [models and data guide](../docs/MODELS_AND_DATA.md) describes the fixed 60/40 ranking, original evaluation and limitations. The [verification record](https://github.com/RumiaKitinari/GroundworkNYC/blob/finalized-groundwork-otis/docs/MODEL_BASE_CASES_2026-12-02.md) contains detailed model-reproduction commands. The PDF in this directory is an earlier pipeline reference, not the current installation guide.
+The model is synthesized by running the `train_*` scripts. But reproducing an evaluation requires its original inputs, source dates, split definitions, settings and artifact hashes— running the pipeline means installing the newest versions of the data, not the historical information.
+
+Further information on the 60/40 ranking and other model details can be found in: [models and data guide](../docs/MODELS_AND_DATA.md) 
+
+To reproduce the model, users can refer to: the [verification record](https://github.com/RumiaKitinari/GroundworkNYC/blob/finalized-groundwork-otis/docs/MODEL_BASE_CASES_2026-12-02.md) 
